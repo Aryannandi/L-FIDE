@@ -1,0 +1,20 @@
+# Virtual environment
+.venv/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Environment variables
+.env
+
+# Temporary processing files
+temp/
+tests/temp/
+
+# Test inputs
+tests/inputs/
+
+# Generated forensic output
+ela_output.jpg
+spatial_output.jpg

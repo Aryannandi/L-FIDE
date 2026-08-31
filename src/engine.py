@@ -4,7 +4,7 @@ import cv2
 
 from src.processors.ela import analyze_ela
 from src.processors.entropy import analyze_entropy
-
+from src.processors.pdf import analyze_pdf
 
 SUPPORTED_IMAGE_FORMATS = {
     "jpg",
@@ -112,16 +112,19 @@ def analyze_file(file_path: str) -> dict:
             "status": "analysis_complete"
         }
 
-    # -------------------------
-    # PDF PIPELINE
-    # -------------------------
+   # -------------------------
+# PDF PIPELINE
+# -------------------------
 
     elif extension == "pdf":
+
+        pdf_result = analyze_pdf(str(path))
 
         return {
             "file_type": "document",
             "format": "PDF",
-            "status": "pipeline_pending"
+            "analysis": pdf_result,
+            "status": "analysis_complete"
         }
 
     # -------------------------

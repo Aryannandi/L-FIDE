@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="A simple, plain-English checker that looks for signs a photo or document may have been edited.">
-  <title>File Check - simple editor check for photos and documents</title>
+  <meta name="description" content="L-FDIE — Lightweight Forensic Document & Image Examination Engine. Measurements are indicators, never proof of authenticity or forgery.">
+  <title>L-FDIE — Lightweight Forensic Document &amp; Image Examination Engine</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,700&family=DM+Sans:wght@400;500;700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -16,28 +16,30 @@
   <header class="topbar">
     <div class="brand">
       <span class="brand__mark" aria-hidden="true">◧</span>
-      <span class="brand__name">File Check</span>
-      <span class="brand__sub">Runs on your computer</span>
+      <span class="brand__name">L-FDIE</span>
+      <span class="brand__sub">Lightweight Forensic Document &amp; Image Examination Engine</span>
     </div>
     <div class="service" aria-live="polite">
       <span id="serviceDot" class="service__dot service__dot--checking"></span>
-      <span id="serviceText">Checking the tool…</span>
+      <span id="serviceText">Checking the workstation…</span>
     </div>
   </header>
 
   <main id="main">
-    <section class="hero">
-      <p class="eyebrow">A closer look at your files</p>
-      <h1>Has this picture <em>been edited?</em></h1>
+    <section class="hero" aria-labelledby="heroTitle">
+      <p class="eyebrow">Forensic workstation</p>
+      <h1 id="heroTitle">Examine a file. <em>Clues, not proof.</em></h1>
       <p class="hero__lead">
-        Drop in a photo or a PDF. We look at it closely and explain what we
-        notice using everyday words. What we find are clues for a person to
-        review, not a final verdict.
+        Drop in a photo (JPG, PNG, BMP, TIFF, WebP) or a PDF. L-FDIE computes a
+        reproducible identity, extracts embedded metadata, and reports
+        deterministic measurements plus experimental indicators. Every result
+        is scope <strong>NOT_DETERMINED</strong> — measurements are indicators,
+        never proof of authenticity or forgery. A human examiner makes the call.
       </p>
       <ul class="hero__points">
         <li>No account needed</li>
         <li>Your file stays on this computer</li>
-        <li>Plain explanations, no jargon</li>
+        <li>Reproducible: SHA-256 + full examination record</li>
       </ul>
     </section>
 
@@ -45,11 +47,11 @@
       <section class="panel intake" aria-labelledby="pickTitle">
         <div class="panel__head">
           <span class="step">Step 1</span>
-          <h2 id="pickTitle">Pick a file</h2>
+          <h2 id="pickTitle">Intake</h2>
         </div>
 
         <div id="dropzone" class="dropzone" role="button" tabindex="0"
-             aria-label="Choose a file to check, or drag one here">
+             aria-label="Choose a file to examine, or drag one here">
           <span class="dropzone__icon" aria-hidden="true">+</span>
           <span class="dropzone__title">Drag a file here</span>
           <span class="dropzone__hint">or click to choose one from your computer</span>
@@ -57,7 +59,7 @@
         </div>
 
         <input id="fileInput" class="visually-hidden" type="file"
-               accept=".jpg,.jpeg,.png,.bmp,.tif,.tiff,.webp,.pdf,.mp4,.avi,.mov,.mkv">
+               accept=".jpg,.jpeg,.png,.bmp,.tif,.tiff,.webp,.pdf">
 
         <div id="fileCard" class="file-card" hidden>
           <div id="filePreview" class="file-card__preview" aria-hidden="true"></div>
@@ -69,32 +71,39 @@
                   aria-label="Remove the selected file" title="Remove file">&times;</button>
         </div>
 
+        <div class="field">
+          <label for="elaQuality">ELA quality <span class="field__hint">(1–100, default 90; 50–99 recommended)</span></label>
+          <input id="elaQuality" type="number" inputmode="numeric" min="50" max="99" step="1" value="90">
+        </div>
+
         <button id="analyzeBtn" class="primary-button" type="button" disabled>
-          <span>Check this file</span>
+          <span>Examine this file</span>
           <b aria-hidden="true">→</b>
         </button>
 
+        <button id="clearBtn" class="secondary-button" type="button">Clear examination</button>
+
         <div id="progress" class="progress" hidden><span></span></div>
         <p id="controlHint" class="control-hint">Choose a file to begin.</p>
-        <p class="privacy-note">Nothing is sent to the internet. The file is checked here and then removed.</p>
+        <p class="privacy-note">Nothing is sent to the internet. The file is examined here and then removed.</p>
       </section>
 
       <section class="panel results" aria-labelledby="foundTitle" aria-live="polite">
         <div class="panel__head">
           <span class="step">Step 2</span>
-          <h2 id="foundTitle">What we found</h2>
+          <h2 id="foundTitle">Examination</h2>
         </div>
 
         <div id="emptyState" class="state state--empty">
           <p class="state__big" aria-hidden="true">–</p>
           <h3>Nothing to show yet</h3>
-          <p>Once you check a file, a plain explanation of what we noticed will appear here.</p>
+          <p>Once you examine a file, reproducible measurements and a full examination record appear here.</p>
         </div>
 
         <div id="errorState" class="state state--error" hidden>
           <p class="state__big" aria-hidden="true">!</p>
-          <h3>We couldn't check that file</h3>
-          <p id="errorText">Make sure the tool is running, then try again.</p>
+          <h3>We couldn't examine that file</h3>
+          <p id="errorText">Make sure the workstation is running, then try again.</p>
           <button id="retryBtn" class="secondary-button" type="button">Try again</button>
         </div>
 
@@ -102,24 +111,35 @@
       </section>
     </div>
 
+    <section class="history" aria-labelledby="historyTitle">
+      <div class="panel__head">
+        <span class="step">Session</span>
+        <h2 id="historyTitle">Session history</h2>
+      </div>
+      <p class="tip" id="historyEmpty">No examinations yet this session. History is kept in memory only and is cleared on reload.</p>
+      <ol id="historyList" class="history__list"></ol>
+    </section>
+
     <section class="goodtoknow" aria-labelledby="gtkTitle">
       <h2 id="gtkTitle">Good to know</h2>
       <p>
-        This tool measures patterns in a file and shows them to you. It does
+        L-FDIE measures patterns in a file and shows them to you. It does
         <strong>not</strong> decide whether a file is real or fake. A high or low
         number on its own is not proof — it is a hint that a person should look
-        more closely, ideally with a trained eye.
+        more closely. Scope is always <strong>NOT_DETERMINED</strong>; missing
+        metadata does not prove manipulation. Examiner notes are human-authored
+        and separate from machine outputs.
       </p>
     </section>
   </main>
 
   <footer>
-    <span>File Check · powered by the L-FDIE engine</span>
+    <span>L-FDIE · Lightweight Forensic Document &amp; Image Examination Engine</span>
     <span>Clues, not proof.</span>
   </footer>
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
-  <noscript><div class="noscript">This page needs JavaScript turned on to check a file.</div></noscript>
+  <noscript><div class="noscript">This page needs JavaScript turned on to examine a file.</div></noscript>
   <script src="app.js"></script>
 </body>
 </html>

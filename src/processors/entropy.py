@@ -23,8 +23,14 @@ def calculate_entropy(image: np.ndarray) -> float:
         [0, 256]
     ).flatten()
 
+    total = float(histogram.sum())
+
+    # No pixels / unsupported dtype produced an empty histogram
+    if total <= 0 or not np.isfinite(total):
+        return 0.0
+
     # Convert counts into probabilities
-    probabilities = histogram / histogram.sum()
+    probabilities = histogram / total
 
     # Remove zero probabilities to avoid log2(0)
     probabilities = probabilities[
@@ -36,7 +42,8 @@ def calculate_entropy(image: np.ndarray) -> float:
         probabilities * np.log2(probabilities)
     )
 
-    return float(entropy)
+    result = float(entropy)
+    return result if np.isfinite(result) else 0.0
 
 
 def calculate_edge_density(image: np.ndarray) -> float:

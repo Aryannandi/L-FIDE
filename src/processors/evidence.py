@@ -1,24 +1,5 @@
+
 from typing import Any
-
-
-def _count_triggered_signals(
-    signals: dict[str, Any],
-) -> int:
-    """
-    Count evidence signals that explicitly indicate
-    a review condition.
-
-    This is not a probability or confidence score.
-    """
-
-    triggered = 0
-
-    for signal in signals.values():
-        if isinstance(signal, dict):
-            if signal.get("requires_review") is True:
-                triggered += 1
-
-    return triggered
 
 
 def build_evidence_summary(
@@ -30,155 +11,109 @@ def build_evidence_summary(
     document_consistency: dict | None = None,
 ) -> dict:
     """
-    Combine forensic indicators into a structured evidence summary.
+    Summarize available measurements and experimental indicators.
 
-    Important:
     This function does not determine whether a file is forged.
-    It only combines explicitly triggered review indicators.
+    Unvalidated measurements are not automatically promoted
+    to manipulation or review findings.
     """
 
-    signals: dict[str, Any] = {}
+    descriptive_measurements: dict[str, Any] = {}
+    experimental_indicators: dict[str, Any] = {}
 
-    # ---------------------------------------------------------
-    # ELA
-    # ---------------------------------------------------------
-
+    # ELA: descriptive compression-history measurement.
     if ela is not None:
-        signals["ela"] = {
+        descriptive_measurements["ela"] = {
             "available": True,
             "anomaly_score": ela.get("anomaly_score"),
-            "requires_review": bool(
-                ela.get("requires_review", False)
+            "mean_residual": ela.get("mean_residual"),
+            "max_residual": ela.get("max_residual"),
+            "nonzero_ratio": ela.get("nonzero_ratio"),
+            "interpretation": (
+                "Compression differences only; not proof "
+                "of manipulation."
             ),
         }
 
-    # ---------------------------------------------------------
-    # Entropy
-    # ---------------------------------------------------------
-
+    # Entropy and edge density are descriptive measurements.
     if entropy is not None:
-        signals["entropy"] = {
+        descriptive_measurements["entropy"] = {
             "available": True,
             "entropy": entropy.get("entropy"),
             "edge_density": entropy.get("edge_density"),
             "structured_region": entropy.get(
                 "structured_region"
             ),
-            "requires_review": bool(
-                entropy.get("requires_review", False)
+            "interpretation": (
+                "Describes image information and edges; "
+                "not a standalone manipulation detector."
             ),
         }
 
-    # ---------------------------------------------------------
-    # Spatial
-    # ---------------------------------------------------------
-
+    # Spatial variance is also descriptive.
     if spatial is not None:
-        signals["spatial"] = {
+        descriptive_measurements["spatial"] = {
             "available": True,
             "spatial_variance": spatial.get(
                 "spatial_variance"
             ),
-            "requires_review": bool(
-                spatial.get("requires_review", False)
+            "interpretation": (
+                "Describes local image variation; "
+                "not a standalone manipulation detector."
             ),
         }
 
-    # ---------------------------------------------------------
-    # Localization
-    # ---------------------------------------------------------
-
+    # Legacy localization is recorded only as unavailable
+    # for validated forensic assessment.
     if localization is not None:
-
-        suspicious_tiles = localization.get(
-            "suspicious_tiles",
-            [],
-        )
-
-        top_tiles = localization.get(
-            "top_tiles",
-            [],
-        )
-
-        signals["localization"] = {
+        experimental_indicators["localization"] = {
             "available": True,
-            "total_tiles": localization.get(
-                "total_tiles",
-                0,
+            "validated": False,
+            "candidate_count": len(
+                localization.get("suspicious_tiles", [])
             ),
-            "suspicious_tile_count": len(
-                suspicious_tiles
+            "used_for_assessment": False,
+            "interpretation": (
+                "Experimental localization is not used "
+                "to determine the overall assessment."
             ),
-            "top_regions": top_tiles,
-            "requires_review": len(
-                suspicious_tiles
-            ) > 0,
         }
 
-    # ---------------------------------------------------------
-    # Document Consistency
-    # ---------------------------------------------------------
-
+    # PDF page consistency is experimental until validated.
     if document_consistency is not None:
-
-        review_candidates = document_consistency.get(
-            "review_candidates",
-            [],
-        )
-
-        signals["document_consistency"] = {
+        experimental_indicators["document_consistency"] = {
             "available": True,
-            "review_candidates": review_candidates,
-            "requires_review": len(
-                review_candidates
-            ) > 0,
+            "validated": False,
+            "review_candidates": document_consistency.get(
+                "review_candidates", []
+            ),
+            "used_for_assessment": False,
+            "interpretation": (
+                "Page-level statistical differences can arise "
+                "from legitimate layout or content differences."
+            ),
         }
 
-    # ---------------------------------------------------------
-    # Count independent triggers
-    # ---------------------------------------------------------
-
-    triggered_signals = _count_triggered_signals(
-        signals
-    )
-
-    available_signals = len(signals)
-
-    # ---------------------------------------------------------
-    # Assessment
-    # ---------------------------------------------------------
-
-    if triggered_signals >= 2:
-        assessment = "REQUIRES_REVIEW"
-
-    elif triggered_signals == 1:
-        assessment = "REVIEW_INDICATED"
-
-    else:
-        assessment = "NO_REVIEW_TRIGGERED"
-
-    # ---------------------------------------------------------
-    # Evidence strength
-    # ---------------------------------------------------------
-
-    if triggered_signals >= 2:
-        evidence_strength = "multiple_indicators"
-
-    elif triggered_signals == 1:
-        evidence_strength = "single_indicator"
-
-    else:
-        evidence_strength = "no_triggered_indicators"
-
+    # No validated manipulation detector is currently
+    # connected to this assessment layer.
     return {
-        "assessment": assessment,
-        "evidence_strength": evidence_strength,
-        "triggered_signal_count": triggered_signals,
-        "available_signal_count": available_signals,
-        "signals": signals,
+        "assessment": "NOT_DETERMINED",
+        "assessment_scope": (
+            "Measurements and experimental indicators only"
+        ),
+        "validated_trigger_count": 0,
+        "descriptive_measurements": descriptive_measurements,
+        "experimental_indicators": experimental_indicators,
         "limitations": [
-            "Statistical deviation is not proof of manipulation.",
-            "Review indicators require human examination.",
-            "Thresholds require validation against representative data.",
+            "This pipeline does not establish whether a file "
+            "is authentic or manipulated.",
+            "ELA, entropy, edge density and spatial variance "
+            "are not standalone manipulation detectors.",
+            "PDF consistency findings are experimental and "
+            "may reflect legitimate page differences.",
+            "No validated manipulation-detection threshold "
+            "is currently applied.",
+            "Human examination and validation against "
+            "representative data are required.",
         ],
     }

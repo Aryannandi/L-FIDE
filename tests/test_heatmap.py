@@ -1,93 +1,75 @@
+import unittest
 from pathlib import Path
 
 import cv2
+import numpy as np
 
-from src.processors.localization import analyze_tiles
 from src.processors.heatmap import (
     create_deviation_map,
     draw_top_regions,
 )
 
 
-IMAGE_PATH = Path("tests/inputs/test.jpg")
-OUTPUT_DIR = Path("tests/outputs")
+INPUTS = Path(__file__).resolve().parent / "inputs"
+OUTPUT_DIR = Path(__file__).resolve().parent / "outputs"
+IMAGE_PATH = INPUTS / "test.jpg"
 
 
-def test_heatmap():
+def _tiles():
+    return [
+        {"x": 0, "y": 0, "width": 8, "height": 8, "overall_deviation": 0.5},
+        {"x": 8, "y": 0, "width": 8, "height": 8, "overall_deviation": 3.2},
+        {"x": 0, "y": 8, "width": 8, "height": 8, "overall_deviation": 1.0},
+        {"x": 8, "y": 8, "width": 8, "height": 8, "overall_deviation": 0.1},
+    ]
 
-    if not IMAGE_PATH.exists():
-        print(f"Image not found: {IMAGE_PATH}")
-        return
 
-    image = cv2.imread(str(IMAGE_PATH))
+class TestHeatmap(unittest.TestCase):
+    """create_deviation_map / draw_top_regions current API."""
 
-    if image is None:
-        print("Unable to read image")
-        return
+    def test_create_deviation_map(self):
+        image = np.zeros((16, 16, 3), dtype=np.uint8)
+        result = create_deviation_map(image, _tiles())
+        self.assertIsInstance(result, np.ndarray)
+        self.assertEqual(result.shape, image.shape)
+        self.assertEqual(result.dtype, np.uint8)
 
-    # Run tile localization
-    localization = analyze_tiles(image)
+    def test_create_deviation_map_empty_tiles_returns_copy(self):
+        image = np.full((16, 16, 3), 127, dtype=np.uint8)
+        result = create_deviation_map(image, [])
+        self.assertEqual(result.shape, image.shape)
+        np.testing.assert_array_equal(result, image)
+        # returns a copy, not the same array
+        self.assertIsNot(result, image)
 
-    # Create output directory
-    OUTPUT_DIR.mkdir(
-        parents=True,
-        exist_ok=True,
-    )
+    def test_draw_top_regions(self):
+        image = np.full((16, 16, 3), 255, dtype=np.uint8)
+        result = draw_top_regions(image, _tiles()[:1])
+        self.assertIsInstance(result, np.ndarray)
+        self.assertEqual(result.shape, image.shape)
+        self.assertEqual(result.dtype, np.uint8)
+        # original image is not mutated
+        np.testing.assert_array_equal(image, np.full((16, 16, 3), 255, dtype=np.uint8))
 
-    # ---------------------------------------------------------
-    # Deviation Map
-    # ---------------------------------------------------------
+    def test_outputs_written(self):
+        if not IMAGE_PATH.exists():
+            self.skipTest(f"Image not found: {IMAGE_PATH}")
+        image = cv2.imread(str(IMAGE_PATH))
+        self.assertIsNotNone(image)
 
-    deviation_map = create_deviation_map(
-        image,
-        localization["all_tiles"],
-    )
+        OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+        h, w = image.shape[:2]
+        tiles = [
+            {"x": 0, "y": 0, "width": w // 2, "height": h // 2, "overall_deviation": 0.4},
+            {"x": w // 2, "y": h // 2, "width": w - w // 2, "height": h - h // 2, "overall_deviation": 2.9},
+        ]
 
-    heatmap_path = (
-        OUTPUT_DIR / "deviation_map.jpg"
-    )
+        deviation_map = create_deviation_map(image, tiles)
+        self.assertTrue(cv2.imwrite(str(OUTPUT_DIR / "deviation_map.jpg"), deviation_map))
 
-    cv2.imwrite(
-        str(heatmap_path),
-        deviation_map,
-    )
-
-    # ---------------------------------------------------------
-    # Top Region Visualization
-    # ---------------------------------------------------------
-
-    top_regions = draw_top_regions(
-        image,
-        localization["top_tiles"],
-    )
-
-    regions_path = (
-        OUTPUT_DIR / "top_regions.jpg"
-    )
-
-    cv2.imwrite(
-        str(regions_path),
-        top_regions,
-    )
-
-    print("\nHEATMAP ANALYSIS")
-    print("=" * 40)
-
-    print(
-        "Deviation map:",
-        heatmap_path,
-    )
-
-    print(
-        "Top regions:",
-        regions_path,
-    )
-
-    print(
-        "Top regions detected:",
-        len(localization["top_tiles"]),
-    )
+        top_regions = draw_top_regions(image, tiles[1:])
+        self.assertTrue(cv2.imwrite(str(OUTPUT_DIR / "top_regions.jpg"), top_regions))
 
 
 if __name__ == "__main__":
-    test_heatmap()
+    unittest.main()

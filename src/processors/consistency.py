@@ -1,7 +1,7 @@
 import numpy as np
 
 
-metrices = [
+metrics = [
     "entropy",
     "edge_density",
     "spatial_variance",
@@ -59,7 +59,7 @@ def analyze_document_consistency(
 
     metric_values = {}
 
-    for metric in metrices:
+    for metric in metrics:
 
         values = []
 
@@ -87,7 +87,7 @@ def analyze_document_consistency(
 
         scores = {}
 
-        for metric in metrices:
+        for metric in metrics:
 
             values = metric_values[metric]
 
@@ -139,7 +139,7 @@ def analyze_document_consistency(
     ]
 
     return {
-        "metrics": metrices,
+        "metrics": metrics,
         "page_scores": page_scores,
         "review_candidates": review_candidates
     }

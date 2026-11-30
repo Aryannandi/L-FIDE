@@ -1,70 +1,43 @@
+import unittest
 from pathlib import Path
 
-import cv2
-
-from src.processors.localization import analyze_tiles
+from src.processors.localization import analyze_jpeg_compression
 
 
-IMAGE_PATH = Path("tests/inputs/test.jpeg")
+INPUTS = Path(__file__).resolve().parent / "inputs"
+IMAGE_PATH = INPUTS / "test.jpeg"
 
 
-def test_localization():
-    if not IMAGE_PATH.exists():
-        print(f"Image not found: {IMAGE_PATH}")
-        return
+class TestJpegCompressionLocalization(unittest.TestCase):
+    """localization.analyze_jpeg_compression current API."""
 
-    image = cv2.imread(str(IMAGE_PATH))
+    def test_analyze_jpeg_compression(self):
+        self.assertTrue(IMAGE_PATH.exists(), f"Image not found: {IMAGE_PATH}")
 
-    if image is None:
-        print("Unable to read image")
-        return
+        result = analyze_jpeg_compression(str(IMAGE_PATH))
 
-    result = analyze_tiles(image)
+        self.assertEqual(result["method"], "jpeg_quantization_dct_analysis")
+        self.assertEqual(result["block_size"], 8)
+        self.assertGreater(result["block_count"], 0)
 
-    print("\nTILE LOCALIZATION")
-    print("=" * 40)
+        quantization = result["quantization_table"]
+        self.assertEqual(len(quantization), 8)
+        self.assertTrue(all(len(row) == 8 for row in quantization))
 
-    print(
-        "Image:",
-        result["image_width"],
-        "x",
-        result["image_height"],
-    )
+        self.assertIn("candidate_region_count", result)
+        self.assertIsInstance(result["candidate_regions"], list)
+        self.assertEqual(result["candidate_region_count"], len(result["candidate_regions"]))
+        self.assertLessEqual(result["candidate_region_count"], 5)
 
-    print("Tile size:", result["tile_size"])
-    print("Total tiles:", result["total_tiles"])
+        # non-overclaiming wording
+        note = result["note"].lower()
+        self.assertIn("not proof of manipulation", note)
 
-    print("\nSuspicious tiles:")
-
-    for tile in result["suspicious_tiles"]:
-        print(
-            f"x={tile['x']}, "
-            f"y={tile['y']}, "
-            f"w={tile['width']}, "
-            f"h={tile['height']}, "
-            f"deviation={tile['overall_deviation']}"
-        )
-
-    print("\nAll tile deviations:")
-
-    for tile in result["all_tiles"]:
-        print(
-            f"x={tile['x']}, "
-            f"y={tile['y']}, "
-            f"deviation={tile['overall_deviation']}"
-        )
-
-    print("\nTOP 5 DEVIATIONS:")
-
-    for tile in result["top_tiles"]:
-        print(
-            f"x={tile['x']}, "
-            f"y={tile['y']}, "
-            f"w={tile['width']}, "
-            f"h={tile['height']}, "
-            f"deviation={tile['overall_deviation']}"
-        )
+    def test_requires_jpeg(self):
+        png = INPUTS / "test.png"
+        with self.assertRaises(ValueError):
+            analyze_jpeg_compression(str(png))
 
 
 if __name__ == "__main__":
-    test_localization()
+    unittest.main()

@@ -1,6 +1,13 @@
 import os
 from pathlib import Path
 
+from dotenv import load_dotenv
+
+# Load variables from a local .env file (if present) so that
+# environment configuration is centralized in one place.
+load_dotenv()
+
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 
@@ -22,6 +29,20 @@ VIDEO_SAMPLE_FPS = int(
 ANOMALY_SCORE_THRESHOLD = float(
     os.getenv("ANOMALY_SCORE_THRESHOLD", 15.0)
 )
+
+
+# Application & reproducibility
+APP_VERSION = "1.1.0"
+
+
+# Safety / hardening limits
+MAX_UPLOAD_SIZE_MB = int(os.getenv("MAX_UPLOAD_SIZE_MB", 25))
+
+MAX_UPLOAD_SIZE = MAX_UPLOAD_SIZE_MB * 1024 * 1024
+
+MAX_IMAGE_PIXELS = int(os.getenv("MAX_IMAGE_PIXELS", 40_000_000))
+
+MAX_PDF_PAGES = int(os.getenv("MAX_PDF_PAGES", 100))
 
 
 # Server Configuration

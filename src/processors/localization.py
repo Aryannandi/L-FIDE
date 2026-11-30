@@ -8,25 +8,6 @@ from PIL import Image
 JPEG_BLOCK_SIZE = 8
 
 
-def _load_jpeg(path: str) -> Image.Image:
-    """
-    Load a JPEG file and verify that it is actually JPEG.
-
-    The file handle is closed on rejection so no ResourceWarning
-    is emitted; callers close the returned image after use.
-    """
-
-    image = Image.open(path)
-
-    if image.format != "JPEG":
-        image.close()
-        raise ValueError(
-            "JPEG forensic analysis requires a JPEG file"
-        )
-
-    return image
-
-
 def _get_luminance_quantization_table(
     image: Image.Image,
 ) -> np.ndarray:
@@ -206,11 +187,12 @@ def analyze_jpeg_compression(
             f"JPEG file not found: {image_path}"
         )
 
-    image = _load_jpeg(
-        str(path)
-    )
+    with Image.open(path) as image:
+        if image.format != "JPEG":
+            raise ValueError(
+                "JPEG forensic analysis requires a JPEG file"
+            )
 
-    try:
         quantization = (
             _get_luminance_quantization_table(
                 image
@@ -224,8 +206,6 @@ def analyze_jpeg_compression(
         image_array = np.asarray(
             image.convert("RGB")
         )
-    finally:
-        image.close()
 
     # ---------------------------------------------------------
     # Decode image

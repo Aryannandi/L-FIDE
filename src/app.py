@@ -3,7 +3,7 @@ import tempfile
 import warnings
 from pathlib import Path
 
-from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, UnidentifiedImageError
@@ -287,62 +287,110 @@ async def analyze(
         await file.close()
 
 
+# ---------------------------------------------------------------------------
+# PDF export
+# ---------------------------------------------------------------------------
+
+# Top-level fields merged into an unwrapped examination.
+EXAM_WRAPPER_KEYS = ("filename", "size_bytes", "sha256", "examination_id")
+
+
+def _merge_wrapper_into_record(record: dict, examination: dict) -> None:
+    """Backfill record fields from /analyze wrapper keys when missing."""
+
+    field_map = {
+        "examination_id": "examination_id",
+        "sha256": "sha256",
+        "size_bytes": "size_bytes",
+        "filename": "original_filename",
+    }
+    for src_key, dest_key in field_map.items():
+        value = examination.get(src_key)
+        if value is not None and record.get(dest_key) is None:
+            record[dest_key] = value
+
+
+def _unwrap_examination(examination: dict) -> dict:
+    """Unwrap a /analyze response wrapper into a raw examination dict.
+
+    If `examination` contains a nested `"result"` dict (the `/analyze`
+    HTTP response shape), return that result with top-level `filename`,
+    `size_bytes`, `sha256` and `examination_id` merged in cleanly.
+    Raw `analyze_file` output is returned unchanged.
+    """
+
+    result = examination.get("result")
+    if isinstance(result, dict):
+        merged = dict(result)
+        for key in EXAM_WRAPPER_KEYS:
+            value = examination.get(key)
+            if value is not None:
+                merged[key] = value
+        record = merged.get("examination_record")
+        if isinstance(record, dict):
+            record = dict(record)
+            _merge_wrapper_into_record(record, examination)
+            merged["examination_record"] = record
+        return merged
+    return examination
+
+
+def _exam_id(exam_data: dict) -> str:
+    """Resolve a safe examination id for the report filename."""
+
+    record = exam_data.get("examination_record")
+    record = record if isinstance(record, dict) else {}
+    exam_id = (
+        exam_data.get("examination_id")
+        or record.get("examination_id")
+        or "unknown"
+    )
+    exam_id = str(exam_id).replace(chr(34), "").replace(chr(13), "").replace(chr(10), "")
+    return exam_id or "unknown"
+
+
 @app.post("/export/pdf")
 @app.post("/api/v1/export/pdf")
-async def export_pdf(payload: dict = Body(...)):
+async def export_pdf(payload: dict):
     """
-    Build a clean, readable multi-section forensic examination PDF.
+    Generate a PDF forensic examination report.
 
-    Accepts `{"examination": ..., "examiner_notes": "..."}` where
-    `examination` is the result dict returned by analyze_file.
-    Examiner notes are human-authored and clearly separated from
-    machine outputs.
+    Body: {"examination": <analyze response dict>, "examiner_notes": <optional str>}
     """
+
     if not isinstance(payload, dict):
         raise HTTPException(
             status_code=400,
-            detail="Payload must be a JSON object with 'examination' and 'examiner_notes'.",
+            detail="Examination payload is required.",
         )
 
     examination = payload.get("examination")
-    examiner_notes = payload.get("examiner_notes", "")
-
-    if examination is None:
+    if not isinstance(examination, dict) or not examination:
         raise HTTPException(
             status_code=400,
-            detail="Missing required 'examination' field.",
+            detail="Examination payload is required.",
         )
 
-    if not isinstance(examination, dict):
-        raise HTTPException(
-            status_code=400,
-            detail="'examination' must be a JSON object.",
-        )
+    examiner_notes = payload.get("examiner_notes")
 
-    if examiner_notes is None:
-        examiner_notes = ""
-    elif not isinstance(examiner_notes, str):
-        examiner_notes = str(examiner_notes)
+    # Unwrap `/analyze` wrappers; merge identity fields cleanly.
+    exam_data = _unwrap_examination(examination)
 
-    try:
-        pdf_bytes = await run_in_threadpool(
-            build_examination_pdf,
-            examination,
-            examiner_notes,
-        )
-    except Exception:
-        logger.exception("Failed to build examination PDF report")
-        raise HTTPException(
-            status_code=500,
-            detail="Failed to generate the PDF report.",
-        )
+    # PDF rendering is CPU-bound; run it outside the event loop.
+    pdf_bytes = await run_in_threadpool(
+        build_examination_pdf,
+        exam_data,
+        examiner_notes,
+    )
+
+    exam_id = _exam_id(exam_data)
 
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
         headers={
             "Content-Disposition": (
-                'attachment; filename="L-FDIE_examination_report.pdf"'
+                "attachment; filename=\"lfdie-report-" + exam_id + ".pdf\""
             )
         },
     )

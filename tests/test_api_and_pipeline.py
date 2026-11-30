@@ -402,6 +402,7 @@ class TestApiHandlers(unittest.TestCase):
         self.assertEqual(_temp_leftovers(), before)
 
     def test_export_pdf(self):
+        # 1) raw analyze_file output
         examination = analyze_file(str(TEST_JPEG))
         payload = {"examination": examination, "examiner_notes": "Reviewed by examiner.\nNo findings."}
 
@@ -410,10 +411,31 @@ class TestApiHandlers(unittest.TestCase):
         self.assertEqual(response.media_type, "application/pdf")
         disposition = response.headers.get("content-disposition", "")
         self.assertIn("attachment", disposition)
+        exam_id = examination["examination_record"]["examination_id"]
+        self.assertIn("lfdie-report-" + exam_id + ".pdf", disposition)
 
         body = bytes(response.body)
         self.assertTrue(body.startswith(b"%PDF-"), body[:16])
         self.assertGreater(len(body), 500)
+
+        # 2) full /analyze HTTP response wrapper (nested "result")
+        data = TEST_JPEG.read_bytes()
+        wrapper = _run(analyze(file=_upload("test.jpeg", data), ela_quality=90))
+        self.assertIn("result", wrapper)  # sanity: wrapper shape
+        wrapped_response = _run(export_pdf({
+            "examination": wrapper,
+            "examiner_notes": "Reviewed by examiner.\nNo findings.",
+        }))
+
+        self.assertEqual(wrapped_response.media_type, "application/pdf")
+        wrapped_disposition = wrapped_response.headers.get("content-disposition", "")
+        self.assertIn("attachment", wrapped_disposition)
+        wrapped_exam_id = wrapper["examination_id"]
+        self.assertIn("lfdie-report-" + wrapped_exam_id + ".pdf", wrapped_disposition)
+
+        wrapped_body = bytes(wrapped_response.body)
+        self.assertTrue(wrapped_body.startswith(b"%PDF-"), wrapped_body[:16])
+        self.assertGreater(len(wrapped_body), 500)
 
     def test_export_pdf_pdf_document(self):
         examination = analyze_file(str(TEST_PDF))

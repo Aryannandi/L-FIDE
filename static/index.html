@@ -8,6 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,700&family=DM+Sans:wght@400;500;700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231e2824'/%3E%3Cpath d='M16 6a10 10 0 0 0 0 20z' fill='%23b23a1e'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -16,30 +17,35 @@
   <header class="topbar">
     <div class="brand">
       <span class="brand__mark" aria-hidden="true">◧</span>
-      <span class="brand__name">L-FDIE</span>
-      <span class="brand__sub">Lightweight Forensic Document &amp; Image Examination Engine</span>
+      <div class="brand__text">
+        <span class="brand__name">L-FDIE</span>
+        <span class="brand__sub">Lightweight Forensic Document &amp; Image Examination Engine</span>
+      </div>
     </div>
-    <div class="service" aria-live="polite">
-      <span id="serviceDot" class="service__dot service__dot--checking"></span>
-      <span id="serviceText">Checking the workstation…</span>
+    <div class="topbar__meta">
+      <span id="softwareVersion" class="version" hidden></span>
+      <div class="service" aria-live="polite">
+        <span id="serviceDot" class="service__dot service__dot--checking"></span>
+        <span id="serviceText">Checking workstation…</span>
+      </div>
     </div>
   </header>
 
   <main id="main">
-    <section class="hero" aria-labelledby="heroTitle">
-      <p class="eyebrow">Forensic workstation</p>
+    <section class="intro" aria-labelledby="heroTitle">
+      <p class="eyebrow">Forensic examination workstation</p>
       <h1 id="heroTitle">Examine a file. <em>Clues, not proof.</em></h1>
-      <p class="hero__lead">
-        Drop in a photo (JPG, PNG, BMP, TIFF, WebP) or a PDF. L-FDIE computes a
+      <p class="intro__lead">
+        Drop in an image (JPG, PNG, BMP, TIFF, WebP) or a PDF. L-FDIE computes a
         reproducible identity, extracts embedded metadata, and reports
         deterministic measurements plus experimental indicators. Every result
         is scope <strong>NOT_DETERMINED</strong> — measurements are indicators,
         never proof of authenticity or forgery. A human examiner makes the call.
       </p>
-      <ul class="hero__points">
-        <li>No account needed</li>
-        <li>Your file stays on this computer</li>
-        <li>Reproducible: SHA-256 + full examination record</li>
+      <ul class="intro__points">
+        <li>Local-first processing</li>
+        <li>Original file never modified</li>
+        <li>SHA-256 + reproducible examination record</li>
       </ul>
     </section>
 
@@ -72,23 +78,39 @@
         </div>
 
         <div class="field">
-          <label for="elaQuality">ELA quality <span class="field__hint">(1–100, default 90; 50–99 recommended)</span></label>
-          <input id="elaQuality" type="number" inputmode="numeric" min="50" max="99" step="1" value="90">
+          <label for="elaQuality">ELA recompression quality</label>
+          <input id="elaQuality" type="number" min="1" max="100" value="90"
+                 inputmode="numeric" step="1" aria-describedby="elaQualityHint">
+          <p id="elaQualityHint" class="hint">
+            1–100. Sets the recompression level used only for the derived Error
+            Level Analysis visualization. The original file is never modified.
+          </p>
         </div>
 
-        <button id="analyzeBtn" class="primary-button" type="button" disabled>
-          <span>Examine this file</span>
-          <b aria-hidden="true">→</b>
-        </button>
+        <div class="intake-actions">
+          <button id="analyzeBtn" class="primary-button" type="button" disabled>
+            <span>Run examination</span>
+            <b aria-hidden="true">→</b>
+          </button>
 
-        <button id="clearBtn" class="secondary-button" type="button">Clear examination</button>
+          <button id="clearBtn" class="ghost-button" type="button">Clear examination</button>
+        </div>
 
         <div id="progress" class="progress" hidden><span></span></div>
         <p id="controlHint" class="control-hint">Choose a file to begin.</p>
-        <p class="privacy-note">Nothing is sent to the internet. The file is examined here and then removed.</p>
+        <p class="privacy-note">Files are processed locally on this machine and temporary uploads are removed after analysis.</p>
+
+        <div class="history" aria-labelledby="historyTitle">
+          <div class="history__head">
+            <h3 id="historyTitle">Session history</h3>
+            <button id="clearHistoryBtn" class="text-button" type="button" disabled>Clear history</button>
+          </div>
+          <p class="history__empty" id="historyEmpty">No examinations yet this session. History is kept in memory only and is cleared on reload.</p>
+          <ul id="historyList" class="history__list"></ul>
+        </div>
       </section>
 
-      <section class="panel results" aria-labelledby="foundTitle" aria-live="polite">
+      <section id="resultsPanel" class="panel panel--results results" aria-labelledby="foundTitle" aria-live="polite">
         <div class="panel__head">
           <span class="step">Step 2</span>
           <h2 id="foundTitle">Examination</h2>
@@ -107,18 +129,9 @@
           <button id="retryBtn" class="secondary-button" type="button">Try again</button>
         </div>
 
-        <div id="results" hidden></div>
+        <div id="results" class="result-stack" hidden></div>
       </section>
     </div>
-
-    <section class="history" aria-labelledby="historyTitle">
-      <div class="panel__head">
-        <span class="step">Session</span>
-        <h2 id="historyTitle">Session history</h2>
-      </div>
-      <p class="tip" id="historyEmpty">No examinations yet this session. History is kept in memory only and is cleared on reload.</p>
-      <ol id="historyList" class="history__list"></ol>
-    </section>
 
     <section class="goodtoknow" aria-labelledby="gtkTitle">
       <h2 id="gtkTitle">Good to know</h2>
@@ -134,8 +147,8 @@
   </main>
 
   <footer>
-    <span>L-FDIE · Lightweight Forensic Document &amp; Image Examination Engine</span>
-    <span>Clues, not proof.</span>
+    <span class="footer__brand">L-FDIE · Lightweight Forensic Document &amp; Image Examination Engine</span>
+    <span id="footerVersion" class="footer__version">Measurements, not verdicts.</span>
   </footer>
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>

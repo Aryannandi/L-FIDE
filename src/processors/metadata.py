@@ -572,6 +572,10 @@ def extract_image_metadata(image_path: str) -> dict:
     ]
     missing = [field for field in VALUE_FIELDS if field not in present]
 
+    # `gps_coordinates` is only included when actually present.
+    if not _field_present(result.get("gps_coordinates")):
+        result.pop("gps_coordinates", None)
+
     result["present_fields"] = sorted(present)
     result["missing_fields"] = sorted(missing)
     result["caveats"] = list(METADATA_CAVEATS)

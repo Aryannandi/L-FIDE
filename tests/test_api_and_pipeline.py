@@ -221,7 +221,8 @@ class TestAnalyzeFilePipeline(unittest.TestCase):
                 self.assertIn("has_alpha", info)
 
     def test_ela_output_json_safe_and_base64(self):
-        for path in (TEST_JPG, TEST_PNG, TEST_WEBP, TEST_JPEG):
+        # ELA runs only for JPEG; output is JSON-safe + base64.
+        for path in (TEST_JPG, TEST_JPEG):
             with self.subTest(path=path.name):
                 result = analyze_file(str(path))
                 ela = result["analysis"]["ela"]
@@ -231,6 +232,13 @@ class TestAnalyzeFilePipeline(unittest.TestCase):
                 self.assertIn("visualization_width", ela)
                 self.assertIn("visualization_height", ela)
                 json.dumps(ela)
+
+        # PNG/WEBP skip ELA by design.
+        for path in (TEST_PNG, TEST_WEBP):
+            with self.subTest(path=path.name):
+                result = analyze_file(str(path))
+                processor_status = result["examination_record"]["processor_status"]
+                self.assertEqual(processor_status["ela"]["status"], "skipped")
 
     def test_ela_quality_parameter(self):
         result = analyze_file(str(TEST_JPEG), ela_quality=72)

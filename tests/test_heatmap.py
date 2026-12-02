@@ -11,6 +11,13 @@ from src.processors.heatmap import (
 
 
 INPUTS = Path(__file__).resolve().parent / "inputs"
+try:
+    from tests.fixtures import ensure_inputs
+except ModuleNotFoundError:  # direct execution from inside tests/
+    from fixtures import ensure_inputs
+
+ensure_inputs()
+
 OUTPUT_DIR = Path(__file__).resolve().parent / "outputs"
 IMAGE_PATH = INPUTS / "test.jpg"
 

@@ -8,6 +8,15 @@ not evidence of manipulation. See `caveats` in the output.
 """
 
 from __future__ import annotations
+# MODULE LOG: src/processors/metadata.py — traced functions log ENTER/EXIT/ERROR via log_call(LOG).
+from src.observability import get_logger, log_call
+
+LOG = get_logger(__name__)
+
+import logging
+
+logger = logging.getLogger(__name__)
+
 
 import hashlib
 import io
@@ -128,6 +137,8 @@ PDF_METADATA_CAVEATS = [
 # SHA-256 identity
 # ---------------------------------------------------------------------------
 
+# TRACE: Compute sha256 — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def compute_sha256(file_path: str) -> str:
     """Return the lowercase hex SHA-256 of a file.
 
@@ -150,6 +161,8 @@ def compute_sha256(file_path: str) -> str:
 # JSON-safe conversion
 # ---------------------------------------------------------------------------
 
+# TRACE: Internal helper: json safe — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def _json_safe(value: Any) -> Any:
     """Convert Pillow/pytest-style values into JSON-safe primitives."""
 
@@ -199,7 +212,10 @@ def _json_safe(value: Any) -> Any:
         return None
 
 
+# TRACE: Internal helper: rational to float — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def _rational_to_float(value: Any) -> float | None:
+    """Internal helper: rational to float. Logs entry, exit, duration, and errors."""
     safe = _json_safe(value)
     if safe is None or isinstance(safe, bool):
         return None
@@ -218,7 +234,10 @@ def _rational_to_float(value: Any) -> float | None:
     return None
 
 
+# TRACE: Internal helper: clean str — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def _clean_str(value: Any) -> str | None:
+    """Internal helper: clean str. Logs entry, exit, duration, and errors."""
     safe = _json_safe(value)
     if safe is None:
         return None
@@ -234,7 +253,10 @@ def _clean_str(value: Any) -> str | None:
 # EXIF extraction
 # ---------------------------------------------------------------------------
 
+# TRACE: Internal helper: get exif — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def _get_exif(image: Image.Image) -> Any:
+    """Internal helper: get exif. Logs entry, exit, duration, and errors."""
     try:
         exif = image.getexif()
     except Exception:
@@ -244,7 +266,10 @@ def _get_exif(image: Image.Image) -> Any:
     return exif
 
 
+# TRACE: Internal helper: exif ifd — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def _exif_ifd(exif: Any, ifd_id: Any) -> dict:
+    """Internal helper: exif ifd. Logs entry, exit, duration, and errors."""
     if exif is None:
         return {}
     try:
@@ -254,7 +279,10 @@ def _exif_ifd(exif: Any, ifd_id: Any) -> dict:
     return dict(result) if result else {}
 
 
+# TRACE: Internal helper: gps to decimal — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def _gps_to_decimal(values: Any, ref: Any) -> float | None:
+    """Internal helper: gps to decimal. Logs entry, exit, duration, and errors."""
     try:
         parts = [_rational_to_float(v) for v in list(values)]
     except (TypeError, ValueError):
@@ -271,7 +299,10 @@ def _gps_to_decimal(values: Any, ref: Any) -> float | None:
     return decimal if math.isfinite(decimal) else None
 
 
+# TRACE: Internal helper: extract exif fields — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def _extract_exif_fields(image: Image.Image) -> dict:
+    """Internal helper: extract exif fields. Logs entry, exit, duration, and errors."""
     result: dict[str, Any] = {field: None for field in EXIF_FIELDS}
     result["gps_present"] = False
     result["thumbnail_present"] = False
@@ -345,7 +376,10 @@ def _extract_exif_fields(image: Image.Image) -> dict:
 # ICC profile description
 # ---------------------------------------------------------------------------
 
+# TRACE: Internal helper: parse icc desc tag — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def _parse_icc_desc_tag(data: bytes) -> str | None:
+    """Internal helper: parse icc desc tag. Logs entry, exit, duration, and errors."""
     try:
         if len(data) < 12:
             return None
@@ -374,8 +408,11 @@ def _parse_icc_desc_tag(data: bytes) -> str | None:
     return None
 
 
+# TRACE: Internal helper: icc profile description — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def _icc_profile_description(profile: bytes) -> str | None:
     # 1) minimal ICC tag-table scan for the `desc` tag
+    """Internal helper: icc profile description. Logs entry, exit, duration, and errors."""
     try:
         if len(profile) >= 132:
             count = int.from_bytes(profile[128:132], "big")
@@ -417,7 +454,10 @@ _PNG_NON_TEXT_KEYS = {
 }
 
 
+# TRACE: Internal helper: png text chunks — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def _png_text_chunks(image: Image.Image) -> dict:
+    """Internal helper: png text chunks. Logs entry, exit, duration, and errors."""
     source: dict = {}
     text_attr = getattr(image, "text", None)
     if isinstance(text_attr, dict) and text_attr:
@@ -440,7 +480,10 @@ def _png_text_chunks(image: Image.Image) -> dict:
     return chunks
 
 
+# TRACE: Internal helper: jpeg comment — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def _jpeg_comment(image: Image.Image) -> str | None:
+    """Internal helper: jpeg comment. Logs entry, exit, duration, and errors."""
     comment = (image.info or {}).get("comment")
     if comment is None:
         return None
@@ -448,7 +491,10 @@ def _jpeg_comment(image: Image.Image) -> str | None:
     return cleaned
 
 
+# TRACE: Internal helper: xmp present — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def _xmp_present(image: Image.Image) -> bool:
+    """Internal helper: xmp present. Logs entry, exit, duration, and errors."""
     for key in (image.info or {}):
         lowered = str(key).lower()
         if lowered in ("xml:com.adobe.xmp", "xmp", "xmp-xml", "adobe-xmp"):
@@ -458,7 +504,10 @@ def _xmp_present(image: Image.Image) -> bool:
     return False
 
 
+# TRACE: Internal helper: iptc present — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def _iptc_present(image: Image.Image) -> bool:
+    """Internal helper: iptc present. Logs entry, exit, duration, and errors."""
     try:
         info = IptcImagePlugin.getiptcinfo(image)
         if info:
@@ -483,7 +532,10 @@ _MODE_BIT_DEPTH = {
 }
 
 
+# TRACE: Internal helper: bit depth — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def _bit_depth(image: Image.Image) -> int:
+    """Internal helper: bit depth. Logs entry, exit, duration, and errors."""
     info_bits = (image.info or {}).get("bitdepth") or (image.info or {}).get("bits")
     if isinstance(info_bits, int) and info_bits > 0:
         return info_bits
@@ -493,7 +545,10 @@ def _bit_depth(image: Image.Image) -> int:
     return _MODE_BIT_DEPTH.get(image.mode, 8)
 
 
+# TRACE: Internal helper: has alpha — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def _has_alpha(image: Image.Image) -> bool:
+    """Internal helper: has alpha. Logs entry, exit, duration, and errors."""
     if image.mode in ("RGBA", "LA", "PA", "RGBa"):
         return True
     if image.mode == "P" and "transparency" in (image.info or {}):
@@ -503,7 +558,10 @@ def _has_alpha(image: Image.Image) -> bool:
     return False
 
 
+# TRACE: Internal helper: build image info — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def _build_image_info(image: Image.Image) -> dict:
+    """Internal helper: build image info. Logs entry, exit, duration, and errors."""
     width, height = image.size
     exif = _get_exif(image)
     orientation = None
@@ -533,6 +591,8 @@ def _build_image_info(image: Image.Image) -> dict:
 # Public: image metadata
 # ---------------------------------------------------------------------------
 
+# TRACE: Extract image metadata — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def extract_image_metadata(image_path: str) -> dict:
     """Extract identity + embedded metadata from an image.
 
@@ -583,7 +643,10 @@ def extract_image_metadata(image_path: str) -> dict:
     return _json_safe(result)
 
 
+# TRACE: Internal helper: field present — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def _field_present(value: Any) -> bool:
+    """Internal helper: field present. Logs entry, exit, duration, and errors."""
     if value is None:
         return False
     if value is False:
@@ -599,7 +662,10 @@ def _field_present(value: Any) -> bool:
 # Public: PDF metadata
 # ---------------------------------------------------------------------------
 
+# TRACE: Internal helper: pdf version — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def _pdf_version(document: Any, path: str) -> str | None:
+    """Internal helper: pdf version. Logs entry, exit, duration, and errors."""
     metadata = document.metadata or {}
     fmt = metadata.get("format")
     if fmt:
@@ -618,6 +684,8 @@ def _pdf_version(document: Any, path: str) -> str | None:
     return None
 
 
+# TRACE: Extract pdf metadata — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def extract_pdf_metadata(pdf_path: str) -> dict:
     """Extract PDF document metadata and structural facts with fitz."""
 
@@ -708,6 +776,8 @@ def extract_pdf_metadata(pdf_path: str) -> dict:
         document.close()
 
 
+# TRACE: Internal helper: scan for signature fields — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def _scan_for_signature_fields(document: Any) -> bool:
     """Document-level fallback scan for signature fields (widget type 6)."""
     try:

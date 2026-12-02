@@ -7,6 +7,13 @@ from src.processors.pdf import analyze_pdf
 
 
 INPUTS = Path(__file__).resolve().parent / "inputs"
+try:
+    from tests.fixtures import ensure_inputs
+except ModuleNotFoundError:  # direct execution from inside tests/
+    from fixtures import ensure_inputs
+
+ensure_inputs()
+
 PDF_PATH = INPUTS / "test.pdf"
 
 

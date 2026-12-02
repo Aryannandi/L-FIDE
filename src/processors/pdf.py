@@ -1,3 +1,12 @@
+# MODULE LOG: src/processors/pdf.py — traced functions log ENTER/EXIT/ERROR via log_call(LOG).
+from src.observability import get_logger, log_call
+
+LOG = get_logger(__name__)
+
+import logging
+
+logger = logging.getLogger(__name__)
+
 import fitz
 import numpy as np
 from typing import Any
@@ -10,6 +19,8 @@ from src.processors.consistency import (
 )
 
 
+# TRACE: Internal helper: page category hint — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def _page_category_hint(
     text_char_count: int,
     embedded_image_count: int,
@@ -25,6 +36,8 @@ def _page_category_hint(
     return "text_heavy"
 
 
+# TRACE: Analyze pdf — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def analyze_pdf(pdf_path: str) -> dict:
     """
     Analyze a PDF page-by-page.

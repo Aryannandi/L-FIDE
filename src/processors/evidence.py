@@ -1,7 +1,18 @@
+# MODULE LOG: src/processors/evidence.py — traced functions log ENTER/EXIT/ERROR via log_call(LOG).
+from src.observability import get_logger, log_call
+
+LOG = get_logger(__name__)
+
+import logging
+
+logger = logging.getLogger(__name__)
+
 
 from typing import Any
 
 
+# TRACE: Build evidence summary — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def build_evidence_summary(
     *,
     ela: dict | None = None,

@@ -1,7 +1,18 @@
+# MODULE LOG: src/processors/spatial.py — traced functions log ENTER/EXIT/ERROR via log_call(LOG).
+from src.observability import get_logger, log_call
+
+LOG = get_logger(__name__)
+
+import logging
+
+logger = logging.getLogger(__name__)
+
 import cv2
 import numpy as np
 
 
+# TRACE: Analyze spatial — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def analyze_spatial(image: np.ndarray) -> dict:
     """
     Analyze spatial variation using the Laplacian operator.

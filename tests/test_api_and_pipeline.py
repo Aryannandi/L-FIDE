@@ -12,7 +12,7 @@ from unittest import mock
 from starlette.datastructures import UploadFile
 
 from src.app import TEMP_DIR, analyze, export_pdf, health_check
-from src.engine import analyze_file
+from src.engine import PROCESSOR_NAMES as ENGINE_PROCESSORS, analyze_file
 from src.processors.metadata import (
     compute_sha256,
     extract_image_metadata,
@@ -22,6 +22,13 @@ from src.processors.metadata import (
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 INPUTS = Path(__file__).resolve().parent / "inputs"
+try:
+    from tests.fixtures import ensure_inputs
+except ModuleNotFoundError:  # direct execution from inside tests/
+    from fixtures import ensure_inputs
+
+ensure_inputs()
+
 
 TEST_JPG = INPUTS / "test.jpg"
 TEST_PNG = INPUTS / "test.png"
@@ -29,7 +36,7 @@ TEST_WEBP = INPUTS / "test.webp"
 TEST_JPEG = INPUTS / "test.jpeg"
 TEST_PDF = INPUTS / "test.pdf"
 
-PROCESSOR_NAMES = {"metadata", "entropy", "spatial", "ela", "jpeg_compression", "pdf"}
+PROCESSOR_NAMES = set(ENGINE_PROCESSORS)
 
 
 def _run(coro):
@@ -358,11 +365,57 @@ class TestApiHandlers(unittest.TestCase):
             _run(analyze(file=_upload("test.png", b""), ela_quality=90))
         self.assertEqual(ctx.exception.status_code, 400)
 
-    def test_extension_mismatch_400(self):
-        from fastapi import HTTPException
+    def test_mismatched_but_valid_extension_accepted(self):
+        # PNG content with a `.jpg` extension: accepted, real pipeline used.
         png_data = TEST_PNG.read_bytes()
+        response = _run(analyze(file=_upload("fake.jpg", png_data), ela_quality=90))
+        self.assertEqual(response["filename"], "fake.jpg")  # original name kept
+        self.assertEqual(response["result"]["format"], "PNG")
+        self.assertEqual(response["result"]["file_type"], "image")
+        self.assertEqual(response["result"]["status"], "analysis_complete")
+        self.assertEqual(
+            response["result"]["examination_record"]["original_filename"], "fake.jpg"
+        )
+        self.assertEqual(response["result"]["examination_record"]["detected_format"], "PNG")
+        # Non-JPEG pipeline: JPEG-only processors skipped.
+        status = response["result"]["examination_record"]["processor_status"]
+        self.assertEqual(status["ela"]["status"], "skipped")
+        self.assertEqual(status["jpeg_compression"]["status"], "skipped")
+        self.assertEqual(status["dct_localization"]["status"], "skipped")
+        json.dumps(response)
+
+    def test_webp_content_with_jpg_extension_accepted(self):
+        webp_data = TEST_WEBP.read_bytes()
+        response = _run(analyze(file=_upload("fake.jpg", webp_data), ela_quality=90))
+        self.assertEqual(response["result"]["format"], "WEBP")
+        self.assertEqual(response["result"]["status"], "analysis_complete")
+        status = response["result"]["examination_record"]["processor_status"]
+        self.assertEqual(status["ela"]["status"], "skipped")
+
+    def test_jpeg_content_with_png_extension_accepted(self):
+        # Mismatch in the other direction runs the JPEG pipeline.
+        jpeg_data = TEST_JPEG.read_bytes()
+        response = _run(analyze(file=_upload("fake.png", jpeg_data), ela_quality=90))
+        self.assertEqual(response["result"]["format"], "JPEG")
+        self.assertEqual(response["result"]["status"], "analysis_complete")
+        status = response["result"]["examination_record"]["processor_status"]
+        self.assertEqual(status["ela"]["status"], "succeeded")
+        self.assertEqual(status["jpeg_compression"]["status"], "succeeded")
+
+    def test_unsupported_image_format_400(self):
+        # Valid image, but format outside JPEG/PNG/BMP/TIFF/WEBP.
+        from PIL import Image
+        from fastapi import HTTPException
+        buf = io.BytesIO()
+        Image.new("P", (8, 8)).save(buf, format="GIF")
         with self.assertRaises(HTTPException) as ctx:
-            _run(analyze(file=_upload("fake.jpg", png_data), ela_quality=90))
+            _run(analyze(file=_upload("fake.jpg", buf.getvalue()), ela_quality=90))
+        self.assertEqual(ctx.exception.status_code, 400)
+
+    def test_invalid_pdf_still_400(self):
+        from fastapi import HTTPException
+        with self.assertRaises(HTTPException) as ctx:
+            _run(analyze(file=_upload("fake.pdf", b"not a real pdf"), ela_quality=90))
         self.assertEqual(ctx.exception.status_code, 400)
 
     def test_corrupt_image_400(self):

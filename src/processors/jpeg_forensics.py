@@ -1,8 +1,19 @@
+# MODULE LOG: src/processors/jpeg_forensics.py — traced functions log ENTER/EXIT/ERROR via log_call(LOG).
+from src.observability import get_logger, log_call
+
+LOG = get_logger(__name__)
+
+import logging
+
+logger = logging.getLogger(__name__)
+
 from pathlib import Path
 
 from PIL import Image
 
 
+# TRACE: Internal helper: estimate quality from quantization — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def _estimate_quality_from_quantization(
     quantization_table: list[int],
 ) -> int | None:
@@ -67,6 +78,8 @@ def _estimate_quality_from_quantization(
     return best_quality
 
 
+# TRACE: Analyze jpeg compression — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def analyze_jpeg_compression(
     image_path: str,
 ) -> dict:

@@ -1,7 +1,18 @@
+# MODULE LOG: src/processors/heatmap.py — traced functions log ENTER/EXIT/ERROR via log_call(LOG).
+from src.observability import get_logger, log_call
+
+LOG = get_logger(__name__)
+
+import logging
+
+logger = logging.getLogger(__name__)
+
 import cv2
 import numpy as np
 
 
+# TRACE: Create deviation map — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def create_deviation_map(
     image: np.ndarray,
     tile_results: list[dict],
@@ -135,6 +146,8 @@ def create_deviation_map(
     ).astype(np.uint8)
 
 
+# TRACE: Draw top regions — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def draw_top_regions(
     image: np.ndarray,
     top_tiles: list[dict],

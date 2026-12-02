@@ -8,13 +8,24 @@ are clearly separated, human-authored content — never machine output.
 """
 
 from __future__ import annotations
+# MODULE LOG: src/report.py — traced functions log ENTER/EXIT/ERROR via log_call(LOG).
+from src.observability import get_logger, log_call
 
+LOG = get_logger(__name__)
+
+import logging
+
+logger = logging.getLogger(__name__)
+
+
+import base64
 import html
 import io
 import json
 from typing import Any
 
 import fitz
+from PIL import Image
 
 from src.config import APP_VERSION
 
@@ -29,13 +40,19 @@ NON_OVERCLAIMING_STATEMENT = (
 )
 
 
+# TRACE: Internal helper: esc — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def _esc(value: Any) -> str:
+    """Internal helper: esc. Logs entry, exit, duration, and errors."""
     if value is None:
         return "—"
     return html.escape(str(value))
 
 
+# TRACE: Internal helper: fmt — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def _fmt(value: Any) -> str:
+    """Internal helper: fmt. Logs entry, exit, duration, and errors."""
     if value is None:
         return "—"
     if isinstance(value, bool):
@@ -45,7 +62,10 @@ def _fmt(value: Any) -> str:
     return str(value)
 
 
+# TRACE: Internal helper: kv table — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def _kv_table(rows: list[tuple[str, Any]]) -> str:
+    """Internal helper: kv table. Logs entry, exit, duration, and errors."""
     body = "".join(
         f"<tr><td class='k'>{_esc(label)}</td><td>{_esc(_fmt(value))}</td></tr>"
         for label, value in rows
@@ -56,11 +76,17 @@ def _kv_table(rows: list[tuple[str, Any]]) -> str:
     return f"<table class='kv'>{body}</table>"
 
 
+# TRACE: Internal helper: get — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def _get(obj: Any, key: str, default: Any = None) -> Any:
+    """Internal helper: get. Logs entry, exit, duration, and errors."""
     return obj.get(key, default) if isinstance(obj, dict) else default
 
 
+# TRACE: Internal helper: section — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def _section(title: str, inner: str) -> str:
+    """Internal helper: section. Logs entry, exit, duration, and errors."""
     return f"<section><h2>{_esc(title)}</h2>{inner}</section>"
 
 
@@ -68,7 +94,10 @@ def _section(title: str, inner: str) -> str:
 # Section builders
 # ---------------------------------------------------------------------------
 
+# TRACE: Internal helper: examination section — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def _examination_section(examination: dict, record: dict) -> str:
+    """Internal helper: examination section. Logs entry, exit, duration, and errors."""
     size_bytes = record.get("size_bytes")
     if size_bytes is None:
         size_bytes = examination.get("size_bytes")
@@ -88,7 +117,10 @@ def _examination_section(examination: dict, record: dict) -> str:
     return _section("Examination Identity & Reproducibility", _kv_table(rows))
 
 
+# TRACE: Internal helper: parameters section — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def _parameters_section(record: dict) -> str:
+    """Internal helper: parameters section. Logs entry, exit, duration, and errors."""
     params = _get(record, "parameters", {}) or {}
     rows = [
         ("ELA quality", params.get("ela_quality")),
@@ -98,7 +130,10 @@ def _parameters_section(record: dict) -> str:
     return _section("Analysis Parameters", _kv_table(rows))
 
 
+# TRACE: Internal helper: file info section — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def _file_info_section(examination: dict, analysis: dict) -> str:
+    """Internal helper: file info section. Logs entry, exit, duration, and errors."""
     image_info = _get(analysis, "image_info", {}) or {}
     rows = []
     if image_info:
@@ -124,7 +159,10 @@ def _file_info_section(examination: dict, analysis: dict) -> str:
     return _section("File Information", _kv_table(rows))
 
 
+# TRACE: Internal helper: metadata section — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def _metadata_section(analysis: dict) -> str:
+    """Internal helper: metadata section. Logs entry, exit, duration, and errors."""
     metadata = _get(analysis, "metadata", {}) or {}
     rows: list[tuple[str, Any]] = []
 
@@ -194,6 +232,8 @@ def _metadata_section(analysis: dict) -> str:
     return _section("Metadata Examination", table)
 
 
+# TRACE: Internal helper: measurements section — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def _measurements_section(analysis: dict) -> str:
     """Deterministic, reproducible measurements."""
     entropy = _get(analysis, "entropy", {}) or {}
@@ -236,7 +276,10 @@ def _measurements_section(analysis: dict) -> str:
     return _section("Deterministic Measurements", intro + _kv_table(rows))
 
 
+# TRACE: Internal helper: jpeg detail section — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def _jpeg_detail_section(analysis: dict) -> str:
+    """Internal helper: jpeg detail section. Logs entry, exit, duration, and errors."""
     jpeg = _get(analysis, "jpeg_compression", None)
     if not jpeg:
         return ""
@@ -255,7 +298,10 @@ def _jpeg_detail_section(analysis: dict) -> str:
     )
 
 
+# TRACE: Internal helper: pdf consistency section — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def _pdf_consistency_section(analysis: dict) -> str:
+    """Internal helper: pdf consistency section. Logs entry, exit, duration, and errors."""
     if "document_consistency" not in analysis:
         return ""
     consistency = _get(analysis, "document_consistency", {}) or {}
@@ -295,7 +341,131 @@ def _pdf_consistency_section(analysis: dict) -> str:
     return _section("PDF Structural & Page Consistency", intro)
 
 
+# TRACE: Internal helper: pdf deep section — entry, exit, duration, and errors are logged.
+@log_call(LOG)
+def _pdf_deep_section(analysis: dict) -> str:
+    """Internal helper: pdf deep section. Logs entry, exit, duration, and errors."""
+    pdf_forensics = _get(analysis, "pdf_forensics", None)
+    if not isinstance(pdf_forensics, dict) or not pdf_forensics or pdf_forensics.get("error"):
+        return ""
+
+    revisions = _get(pdf_forensics, "revisions", {}) or {}
+    font_text = _get(pdf_forensics, "font_and_text_analysis", {}) or {}
+    embedded = _get(pdf_forensics, "embedded_images", {}) or {}
+    meta_cons = _get(pdf_forensics, "metadata_consistency", {}) or {}
+
+    html_parts = [
+        _kv_table([
+            ("EOF markers (revisions)", revisions.get("eof_marker_count")),
+            ("/Prev xref pointers", revisions.get("prev_xref_count")),
+            ("Incremental update detected", revisions.get("incremental_update_detected")),
+            ("Unique font families", font_text.get("unique_font_count")),
+            ("Pages with structural flags", ", ".join(str(p) for p in font_text.get("pages_with_structural_flags", [])) or "None"),
+            ("Unique embedded images", embedded.get("total_unique_images")),
+            ("Embedded images inspected", embedded.get("inspected_image_count")),
+        ])
+    ]
+
+    observations = _get(meta_cons, "observations", []) or []
+    if observations:
+        html_parts.append(_list_block("Metadata consistency observations", observations))
+
+    images = _get(embedded, "images", []) or []
+    if images:
+        rows = "".join(
+            "<tr>"
+            f"<td>{_esc(img.get('xref'))}</td>"
+            f"<td>{_esc(', '.join(str(p) for p in (img.get('pages') or [])))}</td>"
+            f"<td>{_esc(img.get('ext'))}</td>"
+            f"<td>{_esc(_fmt(img.get('width')))}×{_esc(_fmt(img.get('height')))}</td>"
+            f"<td>{_esc((img.get('sha256') or '')[:12])}…</td>"
+            f"<td>{_esc(_fmt((_get(img, 'ela', {}) or {}).get('mean_residual')))}</td>"
+            "</tr>"
+            for img in images
+        )
+        html_parts.append(
+            "<h3>Embedded Image Objects</h3>"
+            "<table class='grid'><thead><tr>"
+            "<th>Xref</th><th>Pages</th><th>Format</th><th>Dimensions</th>"
+            "<th>SHA-256</th><th>ELA mean</th>"
+            f"</tr></thead><tbody>{rows}</tbody></table>"
+        )
+
+    note = _esc(pdf_forensics.get("note", ""))
+    if note:
+        html_parts.append(f"<p class='muted'>{note}</p>")
+
+    return _section("Deep PDF Structural Forensics", "".join(html_parts))
+
+
+# TRACE: Internal helper: visualizations section — entry, exit, duration, and errors are logged.
+@log_call(LOG)
+def _visualizations_section(analysis: dict) -> str:
+    """Embed derived forensic visualizations (data URIs) into the PDF report."""
+
+    # TRACE: Internal helper: optimize data uri — entry, exit, duration, and errors are logged.
+    @log_call(LOG)
+    def _optimize_data_uri(uri: str) -> str:
+        """Internal helper: optimize data uri. Logs entry, exit, duration, and errors."""
+        if ";base64," not in uri:
+            return uri
+        try:
+            _, b64_payload = uri.split(";base64,", 1)
+            raw_bytes = base64.b64decode(b64_payload)
+            with Image.open(io.BytesIO(raw_bytes)) as img:
+                if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
+                    rgba = img.convert("RGBA")
+                    rgb = Image.new("RGB", rgba.size, (255, 255, 255))
+                    rgb.paste(rgba, mask=rgba.split()[3])
+                elif img.mode != "RGB":
+                    rgb = img.convert("RGB")
+                else:
+                    rgb = img.copy()
+
+            if max(rgb.size) > 720:
+                resampling = Image.Resampling.LANCZOS if hasattr(Image, "Resampling") else Image.LANCZOS
+                rgb.thumbnail((720, 720), resampling)
+
+            out_buf = io.BytesIO()
+            rgb.save(out_buf, format="JPEG", quality=82, optimize=True)
+            encoded = base64.b64encode(out_buf.getvalue()).decode("ascii")
+            return f"data:image/jpeg;base64,{encoded}"
+        except Exception:
+            logger.warning("failed to optimize visualization; embedding original")
+            return uri
+
+    candidates = [
+        ("Error Level Analysis (ELA) Residual Map", _get(_get(analysis, "ela", {}), "ela_image_base64")),
+        ("Noise Residual Inconsistency Map (Experimental)", _get(_get(analysis, "noise_residual", {}), "noise_map_base64")),
+        ("Copy-Move Keypoint Cluster Map (Experimental)", _get(_get(analysis, "copy_move", {}), "copymove_map_base64")),
+        ("2D FFT Frequency Spectrum", _get(_get(analysis, "frequency_analysis", {}), "fft_image_base64")),
+        ("JPEG 8x8 DCT Alignment Overlay (Experimental)", _get(_get(analysis, "dct_localization", {}), "overlay_image_base64")),
+    ]
+
+    figures = []
+    for title, uri in candidates:
+        if isinstance(uri, str) and uri.startswith("data:image/"):
+            optimized_uri = _optimize_data_uri(uri)
+            figures.append(
+                f"<div class='viz'><h3>{_esc(title)}</h3>"
+                f"<img src='{_esc(optimized_uri)}' style='max-width: 100%; max-height: 240pt; border: 1px solid #ded6c6;'/>"
+                "</div>"
+            )
+
+    if not figures:
+        return ""
+
+    intro = (
+        "<p class='muted'>Derived visualizations generated from copies of the "
+        "submitted evidence. Original files remain unmodified.</p>"
+    )
+    return _section("Derived Forensic Visualizations", intro + "".join(figures))
+
+
+# TRACE: Internal helper: experimental section — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def _experimental_section(analysis: dict) -> str:
+    """Internal helper: experimental section. Logs entry, exit, duration, and errors."""
     evidence = _get(analysis, "evidence", {}) or {}
     rows = [
         ("Assessment", evidence.get("assessment", "NOT_DETERMINED")),
@@ -323,7 +493,10 @@ def _experimental_section(analysis: dict) -> str:
     return _section("Experimental Indicators", html_out)
 
 
+# TRACE: Internal helper: processor status section — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def _processor_status_section(record: dict) -> str:
+    """Internal helper: processor status section. Logs entry, exit, duration, and errors."""
     status = _get(record, "processor_status", {}) or {}
     rows = []
     for name, info in status.items():
@@ -341,14 +514,20 @@ def _processor_status_section(record: dict) -> str:
     return _section("Processor Status", table)
 
 
+# TRACE: Internal helper: list block — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def _list_block(title: str, items: list) -> str:
+    """Internal helper: list block. Logs entry, exit, duration, and errors."""
     if not items:
         return f"<p class='muted'>No {_esc(title.lower())} recorded.</p>"
     lis = "".join(f"<li>{_esc(item)}</li>" for item in items)
     return f"<h3>{_esc(title)}</h3><ul>{lis}</ul>"
 
 
+# TRACE: Internal helper: limitations section — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def _limitations_section(examination: dict, analysis: dict) -> str:
+    """Internal helper: limitations section. Logs entry, exit, duration, and errors."""
     limitations = _get(examination, "limitations", []) or []
     engine_limits = (_get(analysis, "evidence", {}) or {}).get("limitations", []) or []
     combined = list(dict.fromkeys(list(limitations) + list(engine_limits)))
@@ -357,7 +536,10 @@ def _limitations_section(examination: dict, analysis: dict) -> str:
     return _section("Limitations", body)
 
 
+# TRACE: Internal helper: examiner notes section — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def _examiner_notes_section(examiner_notes: str) -> str:
+    """Internal helper: examiner notes section. Logs entry, exit, duration, and errors."""
     notes = examiner_notes.strip() if examiner_notes else ""
     body = (
         "<p class='muted'>Human-authored examiner notes. These are separate "
@@ -389,12 +571,15 @@ th { background: #f7f2e8; }
 td.k { width: 38%; font-weight: bold; background: #faf7f0; }
 .muted { color: #5a665f; font-size: 9pt; }
 .notes { border: 1px solid #b23a1e; background: #f6e3da; padding: 8pt; margin-top: 6pt; }
+.viz { margin: 8pt 0 12pt 0; page-break-inside: avoid; }
 ul { margin: 4pt 0 4pt 16pt; padding: 0; }
 li { margin-bottom: 3pt; }
 .subtitle { color: #5a665f; margin-top: 0; }
 """
 
 
+# TRACE: Internal helper: unwrap result — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def _unwrap_result(examination: dict) -> dict:
     """Unwrap a `/analyze` wrapper (`result` nested) into raw output.
 
@@ -414,7 +599,10 @@ def _unwrap_result(examination: dict) -> dict:
     return examination
 
 
+# TRACE: Build examination html — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def build_examination_html(examination: dict, examiner_notes: str = "") -> str:
+    """Build examination html. Logs entry, exit, duration, and errors."""
     examination = examination if isinstance(examination, dict) else {}
     examination = _unwrap_result(examination)
     analysis = _get(examination, "analysis", {}) or {}
@@ -429,7 +617,9 @@ def build_examination_html(examination: dict, examiner_notes: str = "") -> str:
         _metadata_section(analysis),
         _measurements_section(analysis),
         _jpeg_detail_section(analysis),
+        _visualizations_section(analysis),
         _pdf_consistency_section(analysis),
+        _pdf_deep_section(analysis),
         _experimental_section(analysis),
         _processor_status_section(record),
         _limitations_section(examination, analysis),
@@ -442,23 +632,33 @@ def build_examination_html(examination: dict, examiner_notes: str = "") -> str:
     )
 
 
+# TRACE: Build examination pdf — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def build_examination_pdf(examination: dict, examiner_notes: str = "") -> bytes:
     """Render the examination + examiner notes to a PDF (bytes, %PDF-...)."""
     html_doc = build_examination_html(examination, examiner_notes)
 
-    story = fitz.Story(html_doc)
     buffer = io.BytesIO()
-    writer = fitz.DocumentWriter(buffer)
+    try:
+        story = fitz.Story(html_doc)
+        writer = fitz.DocumentWriter(buffer)
 
-    mediabox = fitz.paper_rect("a4")
-    content_rect = mediabox + (42, 42, -42, -42)
+        mediabox = fitz.paper_rect("a4")
+        content_rect = mediabox + (42, 42, -42, -42)
 
-    more = 1
-    while more:
-        device = writer.begin_page(mediabox)
-        more, _ = story.place(content_rect)
-        story.draw(device)
-        writer.end_page()
+        more = 1
+        while more:
+            device = writer.begin_page(mediabox)
+            more, _ = story.place(content_rect)
+            story.draw(device)
+            writer.end_page()
 
-    writer.close()
-    return buffer.getvalue()
+        writer.close()
+    except Exception:
+        logger.error("PDF rendering failed")
+        raise
+
+    pdf_bytes = buffer.getvalue()
+    # Log size only; never log examination content or examiner notes.
+    logger.info("rendered examination PDF; bytes=%d", len(pdf_bytes))
+    return pdf_bytes

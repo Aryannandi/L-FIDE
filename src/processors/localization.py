@@ -1,3 +1,12 @@
+# MODULE LOG: src/processors/localization.py — traced functions log ENTER/EXIT/ERROR via log_call(LOG).
+from src.observability import get_logger, log_call
+
+LOG = get_logger(__name__)
+
+import logging
+
+logger = logging.getLogger(__name__)
+
 from pathlib import Path
 
 import cv2
@@ -8,6 +17,8 @@ from PIL import Image
 JPEG_BLOCK_SIZE = 8
 
 
+# TRACE: Internal helper: get luminance quantization table — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def _get_luminance_quantization_table(
     image: Image.Image,
 ) -> np.ndarray:
@@ -43,6 +54,8 @@ def _get_luminance_quantization_table(
     ).reshape(8, 8)
 
 
+# TRACE: Internal helper: calculate dct block — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def _calculate_dct_block(
     gray: np.ndarray,
     x: int,
@@ -74,6 +87,8 @@ def _calculate_dct_block(
     return cv2.dct(block)
 
 
+# TRACE: Internal helper: calculate block alignment — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def _calculate_block_alignment(
     coefficients: np.ndarray,
     quantization: np.ndarray,
@@ -119,6 +134,8 @@ def _calculate_block_alignment(
     )
 
 
+# TRACE: Internal helper: robust normalize — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def _robust_normalize(
     values: np.ndarray,
 ) -> np.ndarray:
@@ -162,6 +179,8 @@ def _robust_normalize(
     ).astype(np.float32)
 
 
+# TRACE: Analyze jpeg compression — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def analyze_jpeg_compression(
     image_path: str,
     max_regions: int = 5,
@@ -233,59 +252,14 @@ def analyze_jpeg_compression(
     ]
 
     # ---------------------------------------------------------
-    # Analyze 8x8 blocks
+    # Analyze 8x8 blocks (vectorized 2D DCT-II across all blocks)
     # ---------------------------------------------------------
 
-    block_records = []
+    rows = usable_height // JPEG_BLOCK_SIZE
+    cols = usable_width // JPEG_BLOCK_SIZE
+    total_blocks = rows * cols
 
-    for y in range(
-        0,
-        usable_height,
-        JPEG_BLOCK_SIZE,
-    ):
-        for x in range(
-            0,
-            usable_width,
-            JPEG_BLOCK_SIZE,
-        ):
-
-            coefficients = (
-                _calculate_dct_block(
-                    gray,
-                    x,
-                    y,
-                )
-            )
-
-            if coefficients is None:
-                continue
-
-            alignment = (
-                _calculate_block_alignment(
-                    coefficients,
-                    quantization,
-                )
-            )
-
-            # AC energy gives context for whether the
-            # block contains meaningful frequency content.
-            ac = coefficients.copy()
-            ac[0, 0] = 0.0
-
-            ac_energy = float(
-                np.mean(
-                    np.abs(ac)
-                )
-            )
-
-            block_records.append({
-                "x": x,
-                "y": y,
-                "alignment": alignment,
-                "ac_energy": ac_energy,
-            })
-
-    if not block_records:
+    if total_blocks == 0:
         return {
             "method": "jpeg_quantization_dct_analysis",
             "image_width": width,
@@ -302,28 +276,47 @@ def analyze_jpeg_compression(
             ),
         }
 
+    # Build orthonormal 8x8 DCT-II transform matrix matching cv2.dct
+    k = np.arange(JPEG_BLOCK_SIZE, dtype=np.float32)[:, None]
+    n = np.arange(JPEG_BLOCK_SIZE, dtype=np.float32)[None, :]
+    dct_mat = np.cos(np.pi * (2.0 * n + 1.0) * k / (2.0 * JPEG_BLOCK_SIZE))
+    dct_mat[0, :] *= np.sqrt(1.0 / JPEG_BLOCK_SIZE)
+    dct_mat[1:, :] *= np.sqrt(2.0 / JPEG_BLOCK_SIZE)
+
+    blocks = (
+        gray.reshape(rows, JPEG_BLOCK_SIZE, cols, JPEG_BLOCK_SIZE)
+        .transpose(0, 2, 1, 3)
+        .astype(np.float32)
+        - 128.0
+    )
+    coeffs = np.einsum("ij,rcjk,lk->rcil", dct_mat, blocks, dct_mat)
+    coeffs[:, :, 0, 0] = 0.0
+
+    # Filter out flat/uniform blocks (near-zero AC energy) that bias alignment
+    ac_energy_grid = np.mean(np.abs(coeffs), axis=(2, 3))
+    active_mask = ac_energy_grid >= 1.5
+
+    safe_q = np.maximum(quantization, 1.0)
+    normalized = coeffs / safe_q
+    dist = np.abs(normalized - np.round(normalized))
+    alignment_grid = np.clip(1.0 - np.mean(dist, axis=(2, 3)), 0.0, 1.0)
+
+    active_alignments = (
+        alignment_grid[active_mask] if np.any(active_mask) else alignment_grid.reshape(-1)
+    ).astype(np.float32)
+
     # ---------------------------------------------------------
     # Build alignment distribution
     # ---------------------------------------------------------
 
-    alignment_values = np.asarray(
-        [
-            block["alignment"]
-            for block in block_records
-        ],
-        dtype=np.float32,
-    )
-
-    # We are interested in blocks whose compression
-    # behaviour differs from the dominant distribution.
     median_alignment = float(
         np.median(
-            alignment_values
+            active_alignments
         )
     )
 
     absolute_deviation = np.abs(
-        alignment_values
+        active_alignments
         - median_alignment
     )
 
@@ -334,11 +327,12 @@ def analyze_jpeg_compression(
         )
     )
 
-    if deviation_scale <= 1e-6:
-        deviation_scale = 1e-6
+    # Floor scale so minor rounding noise in uniformly compressed authentic
+    # JPEGs does not inflate deviation scores into false positives.
+    deviation_scale = max(deviation_scale, 0.025)
 
     deviation_scores = (
-        absolute_deviation
+        np.abs(alignment_grid - median_alignment)
         / deviation_scale
     )
 
@@ -347,35 +341,18 @@ def analyze_jpeg_compression(
     # ---------------------------------------------------------
 
     candidate_blocks = []
-
-    for index, block in enumerate(
-        block_records
-    ):
-
-        score = float(
-            deviation_scores[index]
-        )
-
-        block_result = {
-            "x": block["x"],
-            "y": block["y"],
+    sel_rows, sel_cols = np.where((deviation_scores >= 3.0) & active_mask)
+    for r_idx, c_idx in zip(sel_rows.tolist(), sel_cols.tolist()):
+        score = float(deviation_scores[r_idx, c_idx])
+        align_val = float(alignment_grid[r_idx, c_idx])
+        candidate_blocks.append({
+            "x": c_idx * JPEG_BLOCK_SIZE,
+            "y": r_idx * JPEG_BLOCK_SIZE,
             "width": JPEG_BLOCK_SIZE,
             "height": JPEG_BLOCK_SIZE,
-            "compression_alignment": round(
-                block["alignment"],
-                5,
-            ),
-            "deviation": round(
-                score,
-                4,
-            ),
-        }
-
-        # Conservative candidate threshold.
-        if score >= 2.5:
-            candidate_blocks.append(
-                block_result
-            )
+            "compression_alignment": round(align_val, 5),
+            "deviation": round(score, 4),
+        })
 
     # ---------------------------------------------------------
     # Group nearby candidate blocks
@@ -428,11 +405,11 @@ def analyze_jpeg_compression(
     regions = []
 
     minimum_area = max(
-        JPEG_BLOCK_SIZE * JPEG_BLOCK_SIZE,
+        JPEG_BLOCK_SIZE * JPEG_BLOCK_SIZE * 4,
         int(
             usable_width
             * usable_height
-            * 0.0001
+            * 0.001
         ),
     )
 
@@ -501,9 +478,7 @@ def analyze_jpeg_compression(
         "image_width": width,
         "image_height": height,
         "block_size": JPEG_BLOCK_SIZE,
-        "block_count": len(
-            block_records
-        ),
+        "block_count": total_blocks,
         "median_compression_alignment": round(
             median_alignment,
             5,

@@ -1,3 +1,12 @@
+# MODULE LOG: src/processors/consistency.py — traced functions log ENTER/EXIT/ERROR via log_call(LOG).
+from src.observability import get_logger, log_call
+
+LOG = get_logger(__name__)
+
+import logging
+
+logger = logging.getLogger(__name__)
+
 import numpy as np
 
 
@@ -7,6 +16,8 @@ metrics = [
     "spatial_variance",
 ]
 
+# TRACE: Internal helper: mad — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def _mad(values: np.ndarray) -> float:
     """
         Compute the Median Absolute Deviation (MAD) of a 1D array.
@@ -23,6 +34,8 @@ def _mad(values: np.ndarray) -> float:
 
 
 
+# TRACE: Internal helper: robust score — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def _robust_score(
         value: float,
         values: np.ndarray
@@ -42,6 +55,8 @@ def _robust_score(
 
     return float(abs(value - median) / (1.4826 * mad))
 
+# TRACE: Analyze document consistency — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def analyze_document_consistency(
     page_results: list[dict]
 ) -> dict:

@@ -5,6 +5,13 @@ from src.processors.localization import analyze_jpeg_compression
 
 
 INPUTS = Path(__file__).resolve().parent / "inputs"
+try:
+    from tests.fixtures import ensure_inputs
+except ModuleNotFoundError:  # direct execution from inside tests/
+    from fixtures import ensure_inputs
+
+ensure_inputs()
+
 IMAGE_PATH = INPUTS / "test.jpeg"
 
 

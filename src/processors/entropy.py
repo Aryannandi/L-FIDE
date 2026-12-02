@@ -1,7 +1,18 @@
+# MODULE LOG: src/processors/entropy.py — traced functions log ENTER/EXIT/ERROR via log_call(LOG).
+from src.observability import get_logger, log_call
+
+LOG = get_logger(__name__)
+
+import logging
+
+logger = logging.getLogger(__name__)
+
 import cv2
 import numpy as np
 
 
+# TRACE: Calculate entropy — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def calculate_entropy(image: np.ndarray) -> float:
     """
     Calculate Shannon entropy from the grayscale
@@ -46,6 +57,8 @@ def calculate_entropy(image: np.ndarray) -> float:
     return result if np.isfinite(result) else 0.0
 
 
+# TRACE: Calculate edge density — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def calculate_edge_density(image: np.ndarray) -> float:
     """
     Calculate the proportion of pixels detected as edges.
@@ -73,6 +86,8 @@ def calculate_edge_density(image: np.ndarray) -> float:
     return float(edge_density)
 
 
+# TRACE: Analyze entropy — entry, exit, duration, and errors are logged.
+@log_call(LOG)
 def analyze_entropy(image: np.ndarray) -> dict:
     """
     Run entropy and edge-density analysis.

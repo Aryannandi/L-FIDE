@@ -5,6 +5,8 @@ description: "Gemini plans and reviews; OpenCode implements through the delegate
 
 # Brain / worker split
 
+> **Scope:** This rule is for the Gemini/Antigravity client only. If you are the OpenCode worker launched by `delegate_to_opencode`, ignore this file and execute the delegated task directly.
+
 You (Gemini) are the planner, reviewer, and decision maker. The OpenCode MCP tool `delegate_to_opencode` is your implementation worker.
 
 - For any task that requires reading, editing, creating, deleting files, running shell commands, tests, or debugging in this workspace, delegate the work with `delegate_to_opencode` instead of doing it yourself.

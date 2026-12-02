@@ -21,48 +21,99 @@
   var dom = {};
 
   /* ============================================================
+     Logging / tracing
+     Open the browser DevTools console to see function ENTER events.
+     Set localStorage.LFDIE_DEBUG_LOGS = "0" to disable traces.
+     ============================================================ */
+  var DEBUG_LOGS = (function () {
+    // TRACE: Read the browser trace flag; enabled by default.
+    try { return localStorage.getItem("LFDIE_DEBUG_LOGS") !== "0"; }
+    catch (error) { return true; }
+  })();
+
+  // TRACE: Convert a value into a short, safe console-log summary.
+  function logValue(value) {
+    if (value === undefined) return 'undefined';
+    if (value === null) return 'null';
+    if (typeof value === 'string') return JSON.stringify(value.slice(0, 160));
+    if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+    if (Array.isArray(value)) return 'Array(' + value.length + ')';
+    if (value instanceof Node) return '<' + value.nodeName + '>';
+    if (value instanceof File) return '<File ' + value.name + '>';
+    if (typeof value === 'object') {
+      try { return JSON.stringify(value).slice(0, 160); }
+      catch (error) { return '<object>'; }
+    }
+    return String(value).slice(0, 160);
+  }
+
+  // TRACE: Emit one ENTER event with safely summarized arguments.
+  function trace(functionName, args) {
+    if (!DEBUG_LOGS || !window.console || !console.debug) return;
+    var summary = [];
+    for (var i = 0; i < args.length; i += 1) summary.push(logValue(args[i]));
+    console.debug("[L-FDIE][" + functionName + "]", summary.join(", "));
+  }
+
+  /* ============================================================
      Small helpers
      ============================================================ */
 
+  // TRACE: El — ENTER event logged to the browser console.
   function el(tag, className, content) {
+    trace("el", arguments);
     var node = document.createElement(tag);
     if (className) node.className = className;
     if (content !== undefined && content !== null) node.textContent = String(content);
     return node;
   }
 
+  // TRACE: Clear Node — ENTER event logged to the browser console.
   function clearNode(node) {
+    trace("clearNode", arguments);
     while (node.firstChild) node.removeChild(node.firstChild);
   }
 
+  // TRACE: Is Number — ENTER event logged to the browser console.
   function isNumber(value) {
+    trace("isNumber", arguments);
     return typeof value === "number" && isFinite(value);
   }
 
+  // TRACE: Is Object — ENTER event logged to the browser console.
   function isObject(value) {
+    trace("isObject", arguments);
     return value !== null && typeof value === "object" && !Array.isArray(value);
   }
 
+  // TRACE: Has Value — ENTER event logged to the browser console.
   function hasValue(value) {
+    trace("hasValue", arguments);
     if (value === undefined || value === null || value === "") return false;
     if (Array.isArray(value)) return value.length > 0;
     if (isObject(value)) return Object.keys(value).length > 0;
     return true;
   }
 
+  // TRACE: Fmt Num — ENTER event logged to the browser console.
   function fmtNum(value, digits) {
+    trace("fmtNum", arguments);
     if (!isNumber(value)) return null;
     var d = digits === undefined ? 2 : digits;
     return Number(value.toFixed(d)).toString();
   }
 
+  // TRACE: Fmt Percent — ENTER event logged to the browser console.
   function fmtPercent(ratio, digits) {
+    trace("fmtPercent", arguments);
     if (!isNumber(ratio)) return null;
     var d = digits === undefined ? 1 : digits;
     return Number((ratio * 100).toFixed(d)).toString() + "%";
   }
 
+  // TRACE: Read Size — ENTER event logged to the browser console.
   function readSize(bytes) {
+    trace("readSize", arguments);
     if (!isNumber(bytes)) return null;
     var units = ["bytes", "KB", "MB", "GB"];
     var index = 0;
@@ -74,18 +125,24 @@
     return (index ? value.toFixed(value >= 100 ? 0 : 1) : String(value)) + " " + units[index];
   }
 
+  // TRACE: Size Text — ENTER event logged to the browser console.
   function sizeText(bytes) {
+    trace("sizeText", arguments);
     if (!isNumber(bytes)) return null;
     return readSize(bytes) + " (" + bytes.toLocaleString() + " bytes)";
   }
 
+  // TRACE: Bool Text — ENTER event logged to the browser console.
   function boolText(value) {
+    trace("boolText", arguments);
     if (value === true) return "Yes";
     if (value === false) return "No";
     return null;
   }
 
+  // TRACE: Humanize Key — ENTER event logged to the browser console.
   function humanizeKey(key) {
+    trace("humanizeKey", arguments);
     var labels = {
       ela: "ELA",
       jpeg: "JPEG",
@@ -120,7 +177,9 @@
       .replace(/\b[a-z]/g, function (char) { return char.toUpperCase(); });
   }
 
+  // TRACE: Evidence Label — ENTER event logged to the browser console.
   function evidenceLabel(key) {
+    trace("evidenceLabel", arguments);
     var labels = {
       ela: "ELA residuals",
       entropy: "Entropy & edge density",
@@ -131,7 +190,9 @@
     return labels[key] || humanizeKey(key);
   }
 
+  // TRACE: Format Value — ENTER event logged to the browser console.
   function formatValue(value) {
+    trace("formatValue", arguments);
     if (value === undefined || value === null || value === "") return null;
     if (typeof value === "boolean") return value ? "Yes" : "No";
     if (Array.isArray(value)) {
@@ -143,7 +204,9 @@
     return String(value);
   }
 
+  // TRACE: Format Gps — ENTER event logged to the browser console.
   function formatGps(coords) {
+    trace("formatGps", arguments);
     if (!isObject(coords)) return null;
     if (isNumber(coords.latitude) && isNumber(coords.longitude)) {
       return coords.latitude.toFixed(6) + "°, " + coords.longitude.toFixed(6) + "°";
@@ -151,7 +214,9 @@
     return formatValue(coords);
   }
 
+  // TRACE: Format Exposure — ENTER event logged to the browser console.
   function formatExposure(value) {
+    trace("formatExposure", arguments);
     if (!isNumber(value)) return null;
     if (value > 0 && value < 1) {
       return fmtNum(value, 4) + " s (≈ 1/" + Math.round(1 / value) + " s)";
@@ -159,66 +224,90 @@
     return fmtNum(value, 4) + " s";
   }
 
+  // TRACE: Format FNumber — ENTER event logged to the browser console.
   function formatFNumber(value) {
+    trace("formatFNumber", arguments);
     return isNumber(value) ? "f/" + fmtNum(value, 1) : null;
   }
 
+  // TRACE: Format Focal Length — ENTER event logged to the browser console.
   function formatFocalLength(value) {
+    trace("formatFocalLength", arguments);
     return isNumber(value) ? fmtNum(value, 1) + " mm" : null;
   }
 
+  // TRACE: Format Flash — ENTER event logged to the browser console.
   function formatFlash(value) {
+    trace("formatFlash", arguments);
     if (!isNumber(value)) return null;
     if (value === 0) return "No flash fired (EXIF 0)";
     if (value === 1) return "Flash fired (EXIF 1)";
     return "EXIF flash value " + value;
   }
 
+  // TRACE: Format Timestamp — ENTER event logged to the browser console.
   function formatTimestamp(iso) {
+    trace("formatTimestamp", arguments);
     if (!iso) return "Unknown time";
     var date = new Date(iso);
     if (isNaN(date.getTime())) return String(iso);
     return date.toISOString().slice(0, 16).replace("T", " ") + " UTC";
   }
 
+  // TRACE: Short Hash — ENTER event logged to the browser console.
   function shortHash(hash, length) {
+    trace("shortHash", arguments);
     if (!hash) return "no SHA-256";
     var limit = length === undefined ? 12 : length;
     return hash.slice(0, limit) + (hash.length > limit ? "…" : "");
   }
 
+  // TRACE: Base Name — ENTER event logged to the browser console.
   function baseName(filename) {
+    trace("baseName", arguments);
     var value = String(filename || "examination").replace(/^.*[\\/]/, "");
     var dot = value.lastIndexOf(".");
     if (dot > 0) value = value.slice(0, dot);
     return value.replace(/[\\/:*?"<>|]+/g, "-") || "examination";
   }
 
+  // TRACE: Extension Of — ENTER event logged to the browser console.
   function extensionOf(filename) {
+    trace("extensionOf", arguments);
     var parts = String(filename || "").split(".");
     if (parts.length < 2) return "FILE";
     return parts.pop().toUpperCase().slice(0, 8);
   }
 
+  // TRACE: Reduced Motion — ENTER event logged to the browser console.
   function reducedMotion() {
+    trace("reducedMotion", arguments);
     return window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   }
 
+  // TRACE: Get Result — ENTER event logged to the browser console.
   function getResult(payload) {
+    trace("getResult", arguments);
     return payload && isObject(payload.result) ? payload.result : {};
   }
 
+  // TRACE: Get Analysis — ENTER event logged to the browser console.
   function getAnalysis(payload) {
+    trace("getAnalysis", arguments);
     var result = getResult(payload);
     return isObject(result.analysis) ? result.analysis : {};
   }
 
+  // TRACE: Get Record — ENTER event logged to the browser console.
   function getRecord(payload) {
+    trace("getRecord", arguments);
     var result = getResult(payload);
     return isObject(result.examination_record) ? result.examination_record : {};
   }
 
+  // TRACE: Get Image Info — ENTER event logged to the browser console.
   function getImageInfo(payload) {
+    trace("getImageInfo", arguments);
     var result = getResult(payload);
     var analysis = getAnalysis(payload);
     if (isObject(result.image_info)) return result.image_info;
@@ -226,7 +315,9 @@
     return null;
   }
 
+  // TRACE: Kind Label — ENTER event logged to the browser console.
   function kindLabel(fileType) {
+    trace("kindLabel", arguments);
     if (fileType === "image") return "Image";
     if (fileType === "document") return "Document";
     if (fileType === "video") return "Video";
@@ -239,7 +330,9 @@
 
   var toastTimer = null;
 
+  // TRACE: Toast — ENTER event logged to the browser console.
   function toast(message, kind) {
+    trace("toast", arguments);
     if (!dom.toast) return;
     dom.toast.textContent = message;
     dom.toast.className = "toast" + (kind ? " toast--" + kind : "");
@@ -250,7 +343,9 @@
     }, kind === "error" ? 5000 : 2800);
   }
 
+  // TRACE: Fallback Copy — ENTER event logged to the browser console.
   function fallbackCopy(text, message) {
+    trace("fallbackCopy", arguments);
     var area = document.createElement("textarea");
     area.value = text;
     area.setAttribute("readonly", "");
@@ -264,7 +359,9 @@
     toast(copied ? (message || "Copied to clipboard.") : "Copy failed — select the text manually.", copied ? "success" : "error");
   }
 
+  // TRACE: Copy Text — ENTER event logged to the browser console.
   function copyText(text, message) {
+    trace("copyText", arguments);
     if (!text) {
       toast("There is nothing to copy.", "error");
       return;
@@ -280,7 +377,9 @@
     }
   }
 
+  // TRACE: Trigger Download — ENTER event logged to the browser console.
   function triggerDownload(url, filename, revoke) {
+    trace("triggerDownload", arguments);
     var link = document.createElement("a");
     link.href = url;
     link.download = filename;
@@ -293,12 +392,16 @@
     }
   }
 
+  // TRACE: Download Blob — ENTER event logged to the browser console.
   function downloadBlob(blob, filename) {
+    trace("downloadBlob", arguments);
     var url = URL.createObjectURL(blob);
     triggerDownload(url, filename, true);
   }
 
+  // TRACE: Filename From Disposition — ENTER event logged to the browser console.
   function filenameFromDisposition(header, fallback) {
+    trace("filenameFromDisposition", arguments);
     if (!header) return fallback;
     var match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(header);
     if (!match) return fallback;
@@ -309,7 +412,9 @@
      Building blocks
      ============================================================ */
 
+  // TRACE: Fact — ENTER event logged to the browser console.
   function fact(label, value, options) {
+    trace("fact", arguments);
     var settings = options || {};
     var wrap = el("div", "fact" + (settings.wide ? " fact--wide" : ""));
     wrap.appendChild(el("span", "fact__label", label));
@@ -323,7 +428,9 @@
     return wrap;
   }
 
+  // TRACE: Facts — ENTER event logged to the browser console.
   function facts(items) {
+    trace("facts", arguments);
     var grid = el("div", "facts");
     items.forEach(function (pair) {
       if (!pair) return;
@@ -332,7 +439,9 @@
     return grid;
   }
 
+  // TRACE: Kv Grid — ENTER event logged to the browser console.
   function kvGrid(rows) {
+    trace("kvGrid", arguments);
     var grid = el("div", "kv-grid");
     rows.forEach(function (row) {
       if (!row) return;
@@ -346,7 +455,9 @@
     return grid;
   }
 
+  // TRACE: Subfacts Block — ENTER event logged to the browser console.
   function subfactsBlock(title, pairs) {
+    trace("subfactsBlock", arguments);
     var box = el("div", "subfacts");
     box.appendChild(el("div", "subfacts__head", title));
     var rows = el("div", "subfacts__rows");
@@ -360,7 +471,9 @@
     return box;
   }
 
+  // TRACE: Meter — ENTER event logged to the browser console.
   function meter(name, valueText, fillRatio, leftLabel, rightLabel, note) {
+    trace("meter", arguments);
     var box = el("div", "meter");
     var top = el("div", "meter__top");
     top.appendChild(el("span", "meter__name", name));
@@ -383,7 +496,9 @@
     return box;
   }
 
+  // TRACE: Card — ENTER event logged to the browser console.
   function card(title, subtitle, bodyNodes) {
+    trace("card", arguments);
     var wrap = el("section", "card");
     var head = el("div", "card__head");
     head.appendChild(el("h3", "", title));
@@ -397,25 +512,35 @@
     return wrap;
   }
 
+  // TRACE: Notice — ENTER event logged to the browser console.
   function notice(message, kind) {
+    trace("notice", arguments);
     return el("div", "notice" + (kind ? " notice--" + kind : ""), message);
   }
 
+  // TRACE: Section Label — ENTER event logged to the browser console.
   function sectionLabel(text) {
+    trace("sectionLabel", arguments);
     return el("p", "section-label", text);
   }
 
+  // TRACE: Bullet List — ENTER event logged to the browser console.
   function bulletList(items) {
+    trace("bulletList", arguments);
     var list = el("ul", "bullet-list");
     items.forEach(function (item) { list.appendChild(el("li", "", item)); });
     return list;
   }
 
+  // TRACE: Chip — ENTER event logged to the browser console.
   function chip(text, muted) {
+    trace("chip", arguments);
     return el("span", "chip" + (muted ? " chip--muted" : ""), text);
   }
 
+  // TRACE: Dedupe — ENTER event logged to the browser console.
   function dedupe(items) {
+    trace("dedupe", arguments);
     var seen = {};
     var output = [];
     items.forEach(function (item) {
@@ -432,7 +557,9 @@
      Summary banner
      ============================================================ */
 
+  // TRACE: Summary Card — ENTER event logged to the browser console.
   function summaryCard(payload) {
+    trace("summaryCard", arguments);
     var result = getResult(payload);
     var analysis = getAnalysis(payload);
     var evidence = isObject(analysis.evidence) ? analysis.evidence : {};
@@ -492,7 +619,9 @@
     return box;
   }
 
+  // TRACE: Summary Group — ENTER event logged to the browser console.
   function summaryGroup(title, keys, emptyText, isDescriptive) {
+    trace("summaryGroup", arguments);
     var group = el("div", "summary__group");
     group.appendChild(el("h4", "", title));
     if (!keys.length) {
@@ -515,7 +644,9 @@
      File identity & reproducibility
      ============================================================ */
 
+  // TRACE: Identity Card — ENTER event logged to the browser console.
   function identityCard(payload) {
+    trace("identityCard", arguments);
     var result = getResult(payload);
     var record = getRecord(payload);
     var info = getImageInfo(payload);
@@ -575,7 +706,9 @@
     );
   }
 
+  // TRACE: Hash Block — ENTER event logged to the browser console.
   function hashBlock(sha256) {
+    trace("hashBlock", arguments);
     var block = el("div", "hash-block");
     block.appendChild(el("span", "hash-block__label", "SHA-256 · full file digest"));
     if (!sha256) {
@@ -590,7 +723,9 @@
     return block;
   }
 
+  // TRACE: Processor Status Block — ENTER event logged to the browser console.
   function processorStatusBlock(status) {
+    trace("processorStatusBlock", arguments);
     var wrap = el("div");
     wrap.appendChild(sectionLabel("Processor status"));
     if (!isObject(status) || !Object.keys(status).length) {
@@ -635,7 +770,9 @@
      ELA visualization & residuals
      ============================================================ */
 
+  // TRACE: Ela Card — ENTER event logged to the browser console.
   function elaCard(payload, previewUrl) {
+    trace("elaCard", arguments);
     var analysis = getAnalysis(payload);
     var ela = analysis.ela;
     if (!isObject(ela)) return null;
@@ -737,7 +874,9 @@
     );
   }
 
+  // TRACE: Gain Control — ENTER event logged to the browser console.
   function gainControl(elaImage) {
+    trace("gainControl", arguments);
     var wrap = el("div", "gain");
 
     var label = el("label", "", "Visualization gain");
@@ -773,7 +912,9 @@
     return wrap;
   }
 
+  // TRACE: Download Ela Row — ENTER event logged to the browser console.
   function downloadElaRow(payload, ela) {
+    trace("downloadElaRow", arguments);
     var row = el("div", "button-row");
     var button = el("button", "action-button", "Download ELA PNG");
     button.type = "button";
@@ -794,7 +935,9 @@
     return row;
   }
 
+  // TRACE: Residual Meters — ENTER event logged to the browser console.
   function residualMeters(ela) {
+    trace("residualMeters", arguments);
     var grid = el("div", "meter-grid");
 
     var mean = isNumber(ela.mean_residual) ? ela.mean_residual : null;
@@ -844,7 +987,9 @@
      Metadata examination
      ============================================================ */
 
+  // TRACE: Metadata Card — ENTER event logged to the browser console.
   function metadataCard(payload) {
+    trace("metadataCard", arguments);
     var result = getResult(payload);
     var analysis = getAnalysis(payload);
     var record = getRecord(payload);
@@ -970,7 +1115,9 @@
     );
   }
 
+  // TRACE: Missing Fields Block — ENTER event logged to the browser console.
   function missingFieldsBlock(label, missing, isPdf) {
+    trace("missingFieldsBlock", arguments);
     var wrap = el("div");
     wrap.appendChild(sectionLabel(label));
     if (!missing || !missing.length) {
@@ -992,7 +1139,9 @@
      JPEG compression characterization
      ============================================================ */
 
+  // TRACE: Jpeg Card — ENTER event logged to the browser console.
   function jpegCard(payload) {
+    trace("jpegCard", arguments);
     var analysis = getAnalysis(payload);
     var record = getRecord(payload);
     var jpeg = analysis.jpeg_compression;
@@ -1094,7 +1243,9 @@
     );
   }
 
+  // TRACE: Quantization Matrix — ENTER event logged to the browser console.
   function quantizationMatrix(table) {
+    trace("quantizationMatrix", arguments);
     var wrap = el("div", "qtable-wrap");
     var node = el("table", "qtable");
     var head = el("thead");
@@ -1124,7 +1275,9 @@
      Descriptive measurements
      ============================================================ */
 
+  // TRACE: Measurements Card — ENTER event logged to the browser console.
   function measurementsCard(payload) {
+    trace("measurementsCard", arguments);
     var analysis = getAnalysis(payload);
     var entropy = analysis.entropy;
     var spatial = analysis.spatial;
@@ -1177,10 +1330,67 @@
   }
 
   /* ============================================================
+     Experimental Calibrated Fusion Indicator
+     ============================================================ */
+
+  /* Reads analysis.evidence.experimental_indicators.calibrated_fusion.
+     This is an EXPERIMENTAL signal only. It never changes
+     assessment (always "NOT_DETERMINED") and never claims a binary
+     manipulation / authenticity verdict. */
+  // TRACE: Calibrated Fusion Card — ENTER event logged to the browser console.
+  function calibratedFusionCard(payload) {
+    trace("calibratedFusionCard", arguments);
+    var analysis = getAnalysis(payload);
+    var evidence = isObject(analysis.evidence) ? analysis.evidence : {};
+    var experimental = isObject(evidence.experimental_indicators) ? evidence.experimental_indicators : {};
+    var fusion = isObject(experimental.calibrated_fusion) ? experimental.calibrated_fusion : null;
+    if (!fusion) return null;
+
+    var score = isNumber(fusion.score) ? fusion.score : null;
+    var threshold = isNumber(fusion.threshold) ? fusion.threshold : null;
+    var aboveThreshold = fusion.above_threshold === true
+      ? "true"
+      : (fusion.above_threshold === false ? "false" : null);
+
+    var disclaimer = (typeof fusion.note === "string" && fusion.note.trim())
+      ? fusion.note.trim()
+      : "Experimental calibrated fusion score; does not prove forgery or authenticity.";
+
+    var nodes = [];
+    var badgeRow = el("div", "chips");
+    badgeRow.appendChild(chip("Experimental", false));
+    badgeRow.appendChild(chip("not validated", true));
+    badgeRow.appendChild(chip("assessment: NOT_DETERMINED", true));
+    nodes.push(badgeRow);
+
+    nodes.push(facts([
+      ["score", score === null ? null : fmtNum(score, 4)],
+      ["threshold", threshold === null ? null : fmtNum(threshold, 4)],
+      ["above_threshold", aboveThreshold]
+    ]));
+
+    nodes.push(sectionLabel("Disclaimer"));
+    nodes.push(el("p", "hint", disclaimer));
+    nodes.push(el(
+      "p",
+      "hint",
+      "Experimental signal only. `above_threshold` compares `score` with `threshold` for this indicator; it is not a verdict. The overall assessment remains NOT_DETERMINED and no binary conclusion about manipulation or authenticity is produced."
+    ));
+
+    return card(
+      "Experimental Calibrated Fusion Indicator",
+      "Calibrated logistic fusion over experimental signals (`experimental_indicators.calibrated_fusion`); not proof of manipulation or authenticity.",
+      nodes
+    );
+  }
+
+  /* ============================================================
      PDF structural & page consistency
      ============================================================ */
 
+  // TRACE: Pdf Card — ENTER event logged to the browser console.
   function pdfCard(payload) {
+    trace("pdfCard", arguments);
     var analysis = getAnalysis(payload);
     if (analysis.total_pages === undefined) return null;
 
@@ -1271,7 +1481,9 @@
      Examiner notes & export
      ============================================================ */
 
+  // TRACE: Notes Export Card — ENTER event logged to the browser console.
   function notesExportCard(payload) {
+    trace("notesExportCard", arguments);
     var nodes = [];
 
     var field = el("div", "notes-field");
@@ -1305,6 +1517,32 @@
 
     var row = el("div", "button-row");
 
+    var saveNotesBtn = el("button", "action-button", "Save notes to DB");
+    saveNotesBtn.type = "button";
+    saveNotesBtn.onclick = function () {
+      var rec = getRecord(payload);
+      var examId = rec.examination_id || payload.examination_id;
+      if (!examId) {
+        setExportStatus(status, "No examination ID to save notes against.", "error");
+        return;
+      }
+      saveNotesBtn.disabled = true;
+      fetch(API_BASE + "/examinations/" + encodeURIComponent(examId) + "/notes", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ examiner_notes: state.notes || "" })
+      }).then(function (resp) {
+        if (!resp.ok) throw new Error("Failed to save notes (HTTP " + resp.status + ").");
+        setExportStatus(status, "Examiner notes saved to local SQLite database.", "success");
+        toast("Notes saved.", "success");
+        loadSavedExaminations();
+      }).catch(function (err) {
+        setExportStatus(status, err.message || "Could not save notes.", "error");
+      }).then(function () {
+        saveNotesBtn.disabled = false;
+      });
+    };
+
     var jsonButton = el("button", "action-button", "Export JSON record");
     jsonButton.type = "button";
     jsonButton.onclick = function () {
@@ -1327,6 +1565,7 @@
       exportPdf(pdfButton, status);
     };
 
+    row.appendChild(saveNotesBtn);
     row.appendChild(jsonButton);
     row.appendChild(pdfButton);
     nodes.push(row);
@@ -1339,13 +1578,17 @@
     );
   }
 
+  // TRACE: Set Export Status — ENTER event logged to the browser console.
   function setExportStatus(node, message, kind) {
+    trace("setExportStatus", arguments);
     node.hidden = !message;
     node.textContent = message || "";
     node.className = "export-status" + (kind ? " is-" + kind : "");
   }
 
+  // TRACE: Export Pdf — ENTER event logged to the browser console.
   function exportPdf(button, status) {
+    trace("exportPdf", arguments);
     if (state.exporting) return;
     var current = state.displayed && state.displayed.payload;
     if (!current) {
@@ -1410,7 +1653,9 @@
      Limitations & raw inspector
      ============================================================ */
 
+  // TRACE: Limitations Card — ENTER event logged to the browser console.
   function limitationsCard(payload) {
+    trace("limitationsCard", arguments);
     var result = getResult(payload);
     var analysis = getAnalysis(payload);
     var evidence = isObject(analysis.evidence) ? analysis.evidence : {};
@@ -1448,10 +1693,251 @@
   }
 
   /* ============================================================
+     Multi-signal experimental visualizations (Noise, Copy-Move, FFT, DCT)
+     ============================================================ */
+
+  // TRACE: Forensic Signals Card — ENTER event logged to the browser console.
+  function forensicSignalsCard(payload) {
+    trace("forensicSignalsCard", arguments);
+    var analysis = getAnalysis(payload);
+    var noise = isObject(analysis.noise_residual) ? analysis.noise_residual : null;
+    var cm = isObject(analysis.copy_move) ? analysis.copy_move : null;
+    var freq = isObject(analysis.frequency_analysis) ? analysis.frequency_analysis : null;
+    var dct = isObject(analysis.dct_localization) ? analysis.dct_localization : null;
+
+    var tabs = [];
+    if (noise && noise.noise_map_base64) {
+      tabs.push({
+        key: "noise",
+        label: "Noise Residual",
+        src: noise.noise_map_base64,
+        caption: "Edge-masked Immerkaer noise residual map (" + (noise.outlier_tile_count || 0) + " outlier tile(s)).",
+        note: noise.note,
+        facts: [
+          ["Global noise std", noise.global_noise_std],
+          ["Median tile std", noise.median_tile_noise_std],
+          ["Tiles analyzed", noise.tile_count],
+          ["Outlier tiles (z >= 3.2)", noise.outlier_tile_count]
+        ]
+      });
+    }
+    if (cm && cm.copymove_map_base64) {
+      tabs.push({
+        key: "copymove",
+        label: "Copy-Move (ORB)",
+        src: cm.copymove_map_base64,
+        caption: "Clustered ORB keypoint pairs (" + (cm.cluster_count || 0) + " consistent cluster(s)).",
+        note: cm.note,
+        facts: [
+          ["Keypoints", cm.keypoint_count],
+          ["Filtered matches", cm.raw_match_count],
+          ["Consistent shift clusters", cm.cluster_count]
+        ]
+      });
+    }
+    if (freq && freq.fft_image_base64) {
+      var radial = isObject(freq.radial_energy) ? freq.radial_energy : {};
+      tabs.push({
+        key: "fft",
+        label: "2D FFT Spectrum",
+        src: freq.fft_image_base64,
+        caption: "Centered 2D FFT log-magnitude spectrum.",
+        note: freq.note,
+        facts: [
+          ["Low-freq energy", fmtPercent(radial.low_freq_ratio, 1)],
+          ["Mid-freq energy", fmtPercent(radial.mid_freq_ratio, 1)],
+          ["High-freq energy", fmtPercent(radial.high_freq_ratio, 1)]
+        ]
+      });
+    }
+    if (dct && dct.overlay_image_base64) {
+      tabs.push({
+        key: "dct",
+        label: "8×8 DCT Overlay",
+        src: dct.overlay_image_base64,
+        caption: "Experimental JPEG 8×8 DCT alignment outlier overlay (" + (dct.candidate_region_count || 0) + " region(s)).",
+        note: dct.note,
+        facts: [
+          ["8×8 blocks", dct.block_count],
+          ["Median alignment", dct.median_compression_alignment],
+          ["Candidate regions", dct.candidate_region_count]
+        ]
+      });
+    }
+
+    if (!tabs.length) return null;
+
+    var nodes = [];
+    var seg = el("div", "segmented");
+    seg.setAttribute("role", "group");
+    seg.setAttribute("aria-label", "Forensic signal maps");
+
+    var stage = el("figure", "viz-stage");
+    var img = el("img");
+    var caption = el("figcaption", "");
+    stage.appendChild(img);
+    stage.appendChild(caption);
+
+    var metaBox = el("div");
+    var dlRow = el("div", "button-row");
+    var dlBtn = el("button", "action-button", "Download PNG");
+    dlBtn.type = "button";
+    dlRow.appendChild(dlBtn);
+
+    var activeTab = tabs[0];
+    var buttons = [];
+
+    // TRACE: Select Tab — ENTER event logged to the browser console.
+    function selectTab(tab) {
+      trace("selectTab", arguments);
+      activeTab = tab;
+      img.src = tab.src;
+      img.alt = tab.label;
+      caption.textContent = tab.caption;
+      clearNode(metaBox);
+      metaBox.appendChild(facts(tab.facts));
+      if (tab.note) metaBox.appendChild(notice(tab.note, "warn"));
+      buttons.forEach(function (pair) {
+        pair[0].setAttribute("aria-pressed", pair[1].key === tab.key ? "true" : "false");
+      });
+    }
+
+    tabs.forEach(function (tab) {
+      var b = el("button", "", tab.label);
+      b.type = "button";
+      b.onclick = function () { selectTab(tab); };
+      buttons.push([b, tab]);
+      seg.appendChild(b);
+    });
+
+    dlBtn.onclick = function () {
+      triggerDownload(activeTab.src, baseName(payload.filename) + "-" + activeTab.key + ".png", false);
+      toast(activeTab.label + " PNG downloaded.", "success");
+    };
+
+    selectTab(tabs[0]);
+
+    nodes.push(seg);
+    nodes.push(stage);
+    nodes.push(dlRow);
+    nodes.push(metaBox);
+
+    if (freq && isObject(freq.channels)) {
+      var chPairs = Object.keys(freq.channels).map(function (name) {
+        var c = freq.channels[name] || {};
+        return [humanizeKey(name), "mean " + c.mean + " · std " + c.std];
+      });
+      nodes.push(subfactsBlock("Color & luminance channel stats", chPairs));
+    }
+
+    return card(
+      "Multi-signal localization & frequency maps (experimental)",
+      "Independent deterministic overlays on derived copies; none establish manipulation on their own.",
+      nodes
+    );
+  }
+
+  /* ============================================================
+     Deep PDF structural forensics
+     ============================================================ */
+
+  // TRACE: Pdf Deep Card — ENTER event logged to the browser console.
+  function pdfDeepCard(payload) {
+    trace("pdfDeepCard", arguments);
+    var analysis = getAnalysis(payload);
+    var deep = analysis.pdf_forensics;
+    if (!isObject(deep)) return null;
+    if (deep.error) {
+      return card(
+        "Deep PDF structural forensics",
+        "Revisions, fonts, and embedded objects.",
+        [notice("Deep PDF processor failed in isolation: " + deep.error, "error")]
+      );
+    }
+
+    var revisions = isObject(deep.revisions) ? deep.revisions : {};
+    var fontText = isObject(deep.font_and_text_analysis) ? deep.font_and_text_analysis : {};
+    var embedded = isObject(deep.embedded_images) ? deep.embedded_images : {};
+    var metaCons = isObject(deep.metadata_consistency) ? deep.metadata_consistency : {};
+
+    var nodes = [];
+    nodes.push(facts([
+      ["%%EOF markers (revisions)", revisions.eof_marker_count],
+      ["/Prev xref pointers", revisions.prev_xref_count],
+      ["Incremental updates", boolText(revisions.incremental_update_detected)],
+      ["Unique font families", fontText.unique_font_count],
+      ["Flagged text/font pages", Array.isArray(fontText.pages_with_structural_flags) && fontText.pages_with_structural_flags.length ? fontText.pages_with_structural_flags.join(", ") : "None"],
+      ["Unique embedded images", embedded.total_unique_images]
+    ]));
+
+    if (Array.isArray(metaCons.observations) && metaCons.observations.length) {
+      nodes.push(sectionLabel("Metadata consistency observations"));
+      nodes.push(bulletList(metaCons.observations));
+    }
+
+    var pageObs = Array.isArray(fontText.page_observations) ? fontText.page_observations : [];
+    var flaggedObs = pageObs.filter(function (p) { return Array.isArray(p.structural_flags) && p.structural_flags.length; });
+    if (flaggedObs.length) {
+      nodes.push(sectionLabel("Page font & text-layer observations"));
+      nodes.push(bulletList(flaggedObs.map(function (p) {
+        return "Page " + p.page + ": " + p.structural_flags.join(", ") + " (" + p.font_count + " fonts, " + p.span_count + " text spans)";
+      })));
+    }
+
+    var imgs = Array.isArray(embedded.images) ? embedded.images : [];
+    if (imgs.length) {
+      nodes.push(sectionLabel("Extracted embedded image objects (" + imgs.length + ")"));
+      var wrap = el("div", "table-wrap");
+      var tbl = el("table");
+      var thead = el("thead");
+      var hr = el("tr");
+      ["Xref", "Pages", "Format", "Size", "Entropy", "ELA mean", "ELA preview"].forEach(function (h) {
+        hr.appendChild(el("th", "", h));
+      });
+      thead.appendChild(hr);
+      tbl.appendChild(thead);
+      var tbody = el("tbody");
+      imgs.forEach(function (imgObj) {
+        var tr = el("tr");
+        tr.appendChild(el("td", "", String(imgObj.xref)));
+        tr.appendChild(el("td", "", Array.isArray(imgObj.pages) ? imgObj.pages.join(", ") : "—"));
+        tr.appendChild(el("td", "", String(imgObj.ext || "—")));
+        tr.appendChild(el("td", "", (imgObj.width || 0) + "×" + (imgObj.height || 0)));
+        tr.appendChild(el("td", "", imgObj.entropy && isNumber(imgObj.entropy.entropy) ? fmtNum(imgObj.entropy.entropy, 2) : "—"));
+        tr.appendChild(el("td", "", imgObj.ela && isNumber(imgObj.ela.mean_residual) ? fmtNum(imgObj.ela.mean_residual, 3) : "—"));
+        var tdPrev = el("td");
+        if (imgObj.ela && imgObj.ela.ela_image_base64) {
+          var thumb = el("img", "embed-thumb");
+          thumb.src = imgObj.ela.ela_image_base64;
+          thumb.alt = "ELA preview for embedded image xref " + imgObj.xref;
+          tdPrev.appendChild(thumb);
+        } else {
+          tdPrev.textContent = "—";
+        }
+        tr.appendChild(tdPrev);
+        tbody.appendChild(tr);
+      });
+      tbl.appendChild(tbody);
+      wrap.appendChild(tbl);
+      nodes.push(wrap);
+    }
+
+    if (deep.note) nodes.push(notice(deep.note, "warn"));
+
+    return card(
+      "Deep PDF structural forensics",
+      "Incremental %%EOF revisions, font/text-layer flags, and extracted embedded image measurements.",
+      nodes
+    );
+  }
+
+  /* ============================================================
      Result rendering
      ============================================================ */
 
+  // TRACE: Render Results — ENTER event logged to the browser console.
   function renderResults(payload, previewUrl) {
+    trace("renderResults", arguments);
     var result = getResult(payload);
     clearNode(dom.results);
 
@@ -1461,10 +1947,13 @@
     if (result.status === "analysis_complete") {
       var blocks = [
         elaCard(payload, previewUrl),
+        forensicSignalsCard(payload),
         metadataCard(payload),
         jpegCard(payload),
         measurementsCard(payload),
-        pdfCard(payload)
+        calibratedFusionCard(payload),
+        pdfCard(payload),
+        pdfDeepCard(payload)
       ];
       blocks.forEach(function (block) { if (block) dom.results.appendChild(block); });
     } else {
@@ -1481,7 +1970,9 @@
     dom.results.appendChild(limitationsCard(payload));
   }
 
+  // TRACE: Display Payload — ENTER event logged to the browser console.
   function displayPayload(payload, previewUrl, entryId, notes) {
+    trace("displayPayload", arguments);
     var previous = state.displayed;
     var previousUrl = previous ? previous.previewUrl : null;
 
@@ -1511,7 +2002,9 @@
      Session history
      ============================================================ */
 
+  // TRACE: History Contains Url — ENTER event logged to the browser console.
   function historyContainsUrl(url) {
+    trace("historyContainsUrl", arguments);
     if (!url) return false;
     for (var i = 0; i < state.history.length; i += 1) {
       if (state.history[i].previewUrl === url) return true;
@@ -1519,14 +2012,18 @@
     return false;
   }
 
+  // TRACE: Release Url — ENTER event logged to the browser console.
   function releaseUrl(url) {
+    trace("releaseUrl", arguments);
     if (!url) return;
     if (state.displayed && state.displayed.previewUrl === url) return;
     if (historyContainsUrl(url)) return;
     URL.revokeObjectURL(url);
   }
 
+  // TRACE: Find History Entry — ENTER event logged to the browser console.
   function findHistoryEntry(id) {
+    trace("findHistoryEntry", arguments);
     if (!id) return null;
     for (var i = 0; i < state.history.length; i += 1) {
       if (state.history[i].id === id) return state.history[i];
@@ -1534,7 +2031,9 @@
     return null;
   }
 
+  // TRACE: Add History — ENTER event logged to the browser console.
   function addHistory(payload, file) {
+    trace("addHistory", arguments);
     var result = getResult(payload);
     var record = getRecord(payload);
     var id = record.examination_id || ("exam-" + (state.historyCounter += 1));
@@ -1560,7 +2059,9 @@
     return entry;
   }
 
+  // TRACE: Render History — ENTER event logged to the browser console.
   function renderHistory() {
+    trace("renderHistory", arguments);
     clearNode(dom.historyList);
     var empty = state.history.length === 0;
     dom.historyEmpty.hidden = !empty;
@@ -1587,7 +2088,9 @@
     updateHistoryActive();
   }
 
+  // TRACE: Update History Active — ENTER event logged to the browser console.
   function updateHistoryActive() {
+    trace("updateHistoryActive", arguments);
     if (!dom.historyList) return;
     var items = dom.historyList.querySelectorAll(".history-item");
     Array.prototype.forEach.call(items, function (button) {
@@ -1600,7 +2103,9 @@
     });
   }
 
+  // TRACE: Restore History — ENTER event logged to the browser console.
   function restoreHistory(entry) {
+    trace("restoreHistory", arguments);
     if (state.busy || !entry) return;
     displayPayload(entry.payload, entry.previewUrl, entry.id, entry.notes);
     dom.controlHint.classList.remove("is-error");
@@ -1610,7 +2115,9 @@
     }
   }
 
+  // TRACE: Clear History — ENTER event logged to the browser console.
   function clearHistory() {
+    trace("clearHistory", arguments);
     if (state.busy) return;
     state.history.forEach(function (entry) {
       if (entry.previewUrl && (!state.displayed || state.displayed.previewUrl !== entry.previewUrl)) {
@@ -1627,11 +2134,17 @@
      File selection
      ============================================================ */
 
+  // TRACE: Is Previewable Image — ENTER event logged to the browser console.
   function isPreviewableImage(file) {
-    return /^image\//.test(file.type || "") || /\.(jpe?g|png|bmp|tiff?|webp)$/i.test(file.name || "");
+    trace("isPreviewableImage", arguments);
+    var type = String(file.type || "").toLowerCase();
+    var name = String(file.name || "");
+    return /^image\//.test(type) || /\.(jpe?g|png|bmp|tiff?|webp)$/i.test(name);
   }
 
+  // TRACE: Set File — ENTER event logged to the browser console.
   function setFile(file) {
+    trace("setFile", arguments);
     var previousUrl = state.selectedUrl;
 
     state.selectedFile = file || null;
@@ -1670,7 +2183,9 @@
     dom.controlHint.textContent = "File selected. Set the ELA quality if needed, then run the examination.";
   }
 
+  // TRACE: Clear Examination — ENTER event logged to the browser console.
   function clearExamination() {
+    trace("clearExamination", arguments);
     if (state.busy) return;
     var displayedUrl = state.displayed ? state.displayed.previewUrl : null;
 
@@ -1700,7 +2215,9 @@
      Request handling
      ============================================================ */
 
+  // TRACE: Set Busy — ENTER event logged to the browser console.
   function setBusy(busy) {
+    trace("setBusy", arguments);
     state.busy = busy;
     dom.analyzeBtn.disabled = busy || !state.selectedFile;
     dom.analyzeBtn.querySelector("span").textContent = busy ? "Examining…" : "Run examination";
@@ -1714,14 +2231,18 @@
     }
   }
 
+  // TRACE: Show Error — ENTER event logged to the browser console.
   function showError(message) {
+    trace("showError", arguments);
     dom.emptyState.hidden = true;
     dom.results.hidden = true;
     dom.errorState.hidden = false;
     dom.errorText.textContent = message;
   }
 
+  // TRACE: Read Ela Quality — ENTER event logged to the browser console.
   function readElaQuality() {
+    trace("readElaQuality", arguments);
     var raw = dom.elaQuality.value.trim();
     var value = Number(raw);
     if (!raw || !isFinite(value) || Math.floor(value) !== value || value < 1 || value > 100) {
@@ -1734,7 +2255,9 @@
     return value;
   }
 
+  // TRACE: Analyze — ENTER event logged to the browser console.
   function analyze() {
+    trace("analyze", arguments);
     if (!state.selectedFile || state.busy) return;
 
     var quality = readElaQuality();
@@ -1769,6 +2292,7 @@
       dom.controlHint.classList.remove("is-error");
       dom.controlHint.textContent = "Examination complete. Review the record and add examiner notes.";
       toast("Examination complete.", "success");
+      loadSavedExaminations();
       if (window.matchMedia && window.matchMedia("(max-width: 1040px)").matches) {
         dom.resultsPanel.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
       }
@@ -1784,7 +2308,9 @@
     });
   }
 
+  // TRACE: Check Service — ENTER event logged to the browser console.
   function checkService() {
+    trace("checkService", arguments);
     fetch(API_BASE + "/health", { cache: "no-store" }).then(function (response) {
       if (!response.ok) throw new Error("health check failed");
       return response.json();
@@ -1810,7 +2336,9 @@
      Initialisation
      ============================================================ */
 
+  // TRACE: Init — ENTER event logged to the browser console.
   function init() {
+    trace("init", arguments);
     dom.dropzone = document.getElementById("dropzone");
     dom.fileInput = document.getElementById("fileInput");
     dom.fileCard = document.getElementById("fileCard");
@@ -1832,6 +2360,22 @@
     dom.historyList = document.getElementById("historyList");
     dom.historyEmpty = document.getElementById("historyEmpty");
     dom.clearHistoryBtn = document.getElementById("clearHistoryBtn");
+    dom.savedList = document.getElementById("savedList");
+    dom.savedEmpty = document.getElementById("savedEmpty");
+    dom.refreshSavedBtn = document.getElementById("refreshSavedBtn");
+    dom.modeSingleBtn = document.getElementById("modeSingleBtn");
+    dom.modeCompareBtn = document.getElementById("modeCompareBtn");
+    dom.singleWorkspace = document.getElementById("singleWorkspace");
+    dom.compareWorkspace = document.getElementById("compareWorkspace");
+    dom.compareInputA = document.getElementById("compareInputA");
+    dom.compareInputB = document.getElementById("compareInputB");
+    dom.compareMetaA = document.getElementById("compareMetaA");
+    dom.compareMetaB = document.getElementById("compareMetaB");
+    dom.compareBtn = document.getElementById("compareBtn");
+    dom.compareClearBtn = document.getElementById("compareClearBtn");
+    dom.compareHint = document.getElementById("compareHint");
+    dom.compareEmpty = document.getElementById("compareEmpty");
+    dom.compareResults = document.getElementById("compareResults");
     dom.toast = document.getElementById("toast");
     dom.serviceDot = document.getElementById("serviceDot");
     dom.serviceText = document.getElementById("serviceText");
@@ -1881,9 +2425,272 @@
     dom.retryBtn.onclick = analyze;
     dom.clearBtn.onclick = clearExamination;
     dom.clearHistoryBtn.onclick = clearHistory;
+    if (dom.refreshSavedBtn) dom.refreshSavedBtn.onclick = loadSavedExaminations;
+    initModeTabs();
+    initComparator();
 
     renderHistory();
+    loadSavedExaminations();
     checkService();
+  }
+
+  /* ============================================================
+     Saved SQLite records & Two-Image Comparator
+     ============================================================ */
+
+  // TRACE: Load Saved Examinations — ENTER event logged to the browser console.
+  function loadSavedExaminations() {
+    trace("loadSavedExaminations", arguments);
+    if (!dom.savedList || !dom.savedEmpty) return;
+    fetch(API_BASE + "/examinations?limit=25", { cache: "no-store" })
+      .then(function (resp) { return resp.ok ? resp.json() : { items: [] }; })
+      .then(function (data) {
+        var items = Array.isArray(data.items) ? data.items : [];
+        clearNode(dom.savedList);
+        dom.savedEmpty.hidden = items.length > 0;
+        items.forEach(function (item) {
+          var li = el("li", "saved-row");
+          var btn = el("button", "history-item");
+          btn.type = "button";
+          btn.appendChild(el("span", "history-item__name", item.filename || "unknown"));
+          btn.appendChild(el("span", "history-item__format", item.format || "—"));
+          var shortHash = item.sha256 ? item.sha256.slice(0, 12) + "…" : "";
+          var ts = item.timestamp_utc ? item.timestamp_utc.replace("T", " ").slice(0, 19) + " UTC" : "";
+          btn.appendChild(el("span", "history-item__meta", shortHash + (ts ? " · " + ts : "") + (item.has_notes ? " · noted" : "")));
+          btn.onclick = function () {
+            fetch(API_BASE + "/examinations/" + encodeURIComponent(item.examination_id), { cache: "no-store" })
+              .then(function (r) { if (!r.ok) throw new Error("Could not load saved record."); return r.json(); })
+              .then(function (saved) {
+                displayPayload(saved.payload, null, null, saved.examiner_notes || "");
+                toast("Loaded saved examination.", "success");
+              })
+              .catch(function (err) { toast(err.message || "Load failed.", "error"); });
+          };
+
+          var del = el("button", "saved-del", "×");
+          del.type = "button";
+          del.title = "Delete saved examination";
+          del.setAttribute("aria-label", "Delete saved examination " + (item.filename || ""));
+          del.onclick = function () {
+            fetch(API_BASE + "/examinations/" + encodeURIComponent(item.examination_id), { method: "DELETE" })
+              .then(function () { loadSavedExaminations(); toast("Deleted record.", "success"); });
+          };
+
+          li.appendChild(btn);
+          li.appendChild(del);
+          dom.savedList.appendChild(li);
+        });
+      })
+      .catch(function () { /* non-fatal */ });
+  }
+
+  // TRACE: Init Mode Tabs — ENTER event logged to the browser console.
+  function initModeTabs() {
+    trace("initModeTabs", arguments);
+    if (!dom.modeSingleBtn || !dom.modeCompareBtn) return;
+    // TRACE: Set Mode — ENTER event logged to the browser console.
+    function setMode(mode) {
+      trace("setMode", arguments);
+      var isCompare = mode === "compare";
+      dom.modeSingleBtn.setAttribute("aria-selected", isCompare ? "false" : "true");
+      dom.modeCompareBtn.setAttribute("aria-selected", isCompare ? "true" : "false");
+      dom.singleWorkspace.hidden = isCompare;
+      dom.compareWorkspace.hidden = !isCompare;
+    }
+    dom.modeSingleBtn.onclick = function () { setMode("single"); };
+    dom.modeCompareBtn.onclick = function () { setMode("compare"); };
+  }
+
+  // TRACE: Init Comparator — ENTER event logged to the browser console.
+  function initComparator() {
+    trace("initComparator", arguments);
+    if (!dom.compareInputA || !dom.compareInputB || !dom.compareBtn) return;
+    var fileA = null;
+    var fileB = null;
+    var busy = false;
+
+    // TRACE: Sync — ENTER event logged to the browser console.
+    function sync() {
+      trace("sync", arguments);
+      dom.compareBtn.disabled = busy || !fileA || !fileB;
+      dom.compareMetaA.textContent = fileA ? (fileA.name + " · " + sizeText(fileA.size)) : "No file A selected.";
+      dom.compareMetaB.textContent = fileB ? (fileB.name + " · " + sizeText(fileB.size)) : "No file B selected.";
+    }
+
+    dom.compareInputA.onchange = function () {
+      fileA = dom.compareInputA.files && dom.compareInputA.files[0] ? dom.compareInputA.files[0] : null;
+      sync();
+    };
+    dom.compareInputB.onchange = function () {
+      fileB = dom.compareInputB.files && dom.compareInputB.files[0] ? dom.compareInputB.files[0] : null;
+      sync();
+    };
+    dom.compareClearBtn.onclick = function () {
+      fileA = null;
+      fileB = null;
+      dom.compareInputA.value = "";
+      dom.compareInputB.value = "";
+      clearNode(dom.compareResults);
+      dom.compareResults.hidden = true;
+      dom.compareEmpty.hidden = false;
+      dom.compareHint.textContent = "Select two image files to compare pixel differences, hashes, and histograms.";
+      sync();
+    };
+
+    dom.compareBtn.onclick = function () {
+      if (!fileA || !fileB || busy) return;
+      busy = true;
+      dom.compareBtn.disabled = true;
+      dom.compareHint.textContent = "Comparing images locally…";
+
+      var form = new FormData();
+      form.append("file_a", fileA, fileA.name);
+      form.append("file_b", fileB, fileB.name);
+
+      fetch(API_BASE + "/compare", { method: "POST", body: form })
+        .then(function (resp) {
+          return resp.json().catch(function () { return null; }).then(function (data) {
+            if (!resp.ok) throw new Error((data && data.detail) || "Comparison failed (HTTP " + resp.status + ").");
+            return data;
+          });
+        })
+        .then(function (data) {
+          renderComparison(data);
+          dom.compareEmpty.hidden = true;
+          dom.compareResults.hidden = false;
+          dom.compareHint.textContent = "Comparison complete.";
+          toast("Comparison complete.", "success");
+        })
+        .catch(function (err) {
+          toast(err.message || "Comparison failed.", "error");
+          dom.compareHint.textContent = err.message || "Comparison failed.";
+        })
+        .then(function () {
+          busy = false;
+          sync();
+        });
+    };
+  }
+
+  // TRACE: Render Comparison — ENTER event logged to the browser console.
+  function renderComparison(data) {
+    trace("renderComparison", arguments);
+    clearNode(dom.compareResults);
+    var m = data.metrics || {};
+    var viz = data.visualizations || {};
+
+    dom.compareResults.appendChild(card(
+      "Comparison summary & metrics",
+      "Mathematical pixel and histogram comparison; similarity does not establish authenticity.",
+      [
+        facts([
+          ["File A", data.file_a && data.file_a.filename, { wide: true }],
+          ["SHA-256 A", data.file_a && data.file_a.sha256, { wide: true }],
+          ["File B", data.file_b && data.file_b.filename, { wide: true }],
+          ["SHA-256 B", data.file_b && data.file_b.sha256, { wide: true }],
+          ["Identical bytes", boolText(data.identical_bytes)],
+          ["Dimensions matched", boolText(data.dimensions_matched)],
+          ["Mean abs diff", m.mean_abs_diff],
+          ["Max abs diff", m.max_abs_diff],
+          ["Nonzero diff ratio", fmtPercent(m.nonzero_diff_ratio, 2)],
+          ["RMSE", m.rmse],
+          ["PSNR (dB)", m.psnr_db === null ? "Identical (∞)" : m.psnr_db],
+          ["RGB histogram corr.", m.rgb_histogram_correlation]
+        ]),
+        data.resized_for_comparison
+          ? notice("Image B was resized on a derived copy to match Image A dimensions for pixel comparison.", "warn")
+          : null
+      ]
+    ));
+
+    if (viz.image_a_base64 && viz.image_b_base64) {
+      var seg = el("div", "segmented");
+      var stage = el("div");
+
+      // TRACE: Show Side — ENTER event logged to the browser console.
+      function showSide() {
+        trace("showSide", arguments);
+        clearNode(stage);
+        var grid = el("div", "ela-viewer");
+        grid.setAttribute("data-view", "side");
+        var fa = el("figure", "ela-pane");
+        var ia = el("img"); ia.src = viz.image_a_base64; ia.alt = "Image A";
+        fa.appendChild(ia); fa.appendChild(el("figcaption", "", "Image A"));
+        var fb = el("figure", "ela-pane");
+        var ib = el("img"); ib.src = viz.image_b_base64; ib.alt = "Image B";
+        fb.appendChild(ib); fb.appendChild(el("figcaption", "", "Image B"));
+        grid.appendChild(fa); grid.appendChild(fb);
+        stage.appendChild(grid);
+      }
+
+      // TRACE: Show Overlay — ENTER event logged to the browser console.
+      function showOverlay() {
+        trace("showOverlay", arguments);
+        clearNode(stage);
+        var blend = el("div", "compare-blend");
+        var ia = el("img"); ia.src = viz.image_a_base64; ia.alt = "Image A base";
+        var ib = el("img", "compare-blend__top"); ib.src = viz.image_b_base64; ib.alt = "Image B overlay";
+        ib.style.opacity = "0.5";
+        blend.appendChild(ia); blend.appendChild(ib);
+        var gain = el("div", "gain");
+        var lbl = el("label", "", "Image B overlay opacity"); lbl.setAttribute("for", "cmpOpacity");
+        var out = el("output", "", "50%");
+        var rng = el("input"); rng.type = "range"; rng.id = "cmpOpacity"; rng.min = "0"; rng.max = "100"; rng.value = "50";
+        rng.oninput = function () { out.textContent = rng.value + "%"; ib.style.opacity = String(Number(rng.value) / 100); };
+        gain.appendChild(lbl); gain.appendChild(out); gain.appendChild(rng);
+        stage.appendChild(blend);
+        stage.appendChild(gain);
+      }
+
+      // TRACE: Show Diff — ENTER event logged to the browser console.
+      function showDiff(src, label) {
+        trace("showDiff", arguments);
+        clearNode(stage);
+        if (!src) {
+          stage.appendChild(notice("This derived difference map was not returned by the engine for this run.", "warn"));
+          return;
+        }
+        var fig = el("figure", "viz-stage");
+        var img = el("img"); img.src = src; img.alt = label;
+        fig.appendChild(img); fig.appendChild(el("figcaption", "", label));
+        stage.appendChild(fig);
+      }
+
+      var modes = [
+        ["Side-by-Side", showSide],
+        ["Overlay Blend", showOverlay],
+        ["Difference Map", function () { showDiff(viz.diff_map_base64, "Absolute pixel difference heatmap"); }],
+        ["Amplified Map", function () { showDiff(viz.amplified_diff_base64, "Contrast-amplified pixel difference heatmap"); }]
+      ];
+      var btns = [];
+      modes.forEach(function (pair, idx) {
+        var b = el("button", "", pair[0]);
+        b.type = "button";
+        b.setAttribute("aria-pressed", idx === 0 ? "true" : "false");
+        b.onclick = function () {
+          btns.forEach(function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
+          pair[1]();
+        };
+        btns.push(b);
+        seg.appendChild(b);
+      });
+      showSide();
+      dom.compareResults.appendChild(card("Visual comparison & difference maps", "Switch between side-by-side, opacity overlay, and pixel difference heatmaps.", [seg, stage]));
+    }
+
+    if (Array.isArray(data.metadata_differences) && data.metadata_differences.length) {
+      dom.compareResults.appendChild(card(
+        "Metadata differences",
+        "Fields where File A and File B differ.",
+        [subfactsBlock("EXIF / metadata deltas", data.metadata_differences.map(function (d) {
+          return [d.field, "A: " + (formatValue(d.file_a) || "—") + " | B: " + (formatValue(d.file_b) || "—")];
+        }))]
+      ));
+    }
+
+    if (Array.isArray(data.limitations) && data.limitations.length) {
+      dom.compareResults.appendChild(card("Comparison limitations", null, [bulletList(data.limitations)]));
+    }
   }
 
   document.readyState === "loading"

@@ -14,11 +14,15 @@
     notes: "",
     viewMode: "side",
     gain: 100,
+    contrast: 100,
+    loupeEnabled: false,
+    loupeZoom: 2.5,
     softwareVersion: null,
     exporting: false
   };
 
   var dom = {};
+  var pillStretchTimer = 0;
 
   /* ============================================================
      Logging / tracing
@@ -72,6 +76,68 @@
   function clearNode(node) {
     trace("clearNode", arguments);
     while (node.firstChild) node.removeChild(node.firstChild);
+  }
+
+  // TRACE: Replay Enter — restart the fade + slide-up animation on a node.
+  function replayEnter(node) {
+    trace("replayEnter", arguments);
+    if (!node) return;
+    node.classList.remove("is-entering");
+    // Force a reflow so the class removal is applied before re-adding it.
+    void node.offsetWidth;
+    node.classList.add("is-entering");
+  }
+
+  // TRACE: Prefers Reduced Motion — true when motion effects should be skipped.
+  function prefersReducedMotion() {
+    return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  }
+
+  // TRACE: Pop Workspace Contents — bubble-pop panels and cards with a stagger.
+  function popWorkspaceContents(workspace) {
+    trace("popWorkspaceContents", arguments);
+    if (!workspace) return;
+    var items = workspace.querySelectorAll(".panel, .card");
+    var index;
+    for (index = 0; index < items.length; index += 1) {
+      items[index].classList.remove("is-popping");
+      items[index].style.removeProperty("--pop-delay");
+    }
+    if (!items.length) return;
+    // Force a reflow so the animation restarts on every switch.
+    void workspace.offsetWidth;
+    for (index = 0; index < items.length; index += 1) {
+      items[index].style.setProperty("--pop-delay", Math.min(index * 45, 225) + "ms");
+      items[index].classList.add("is-popping");
+    }
+  }
+
+  // TRACE: Init Button Ripples — delegated springy ripple for clickable controls.
+  function initButtonRipples() {
+    trace("initButtonRipples", arguments);
+    var selector = ".btn, .primary-button, .secondary-button, .ghost-button, .action-button, .icon-button, .loupe-toggle, .mode-tab, .segmented button";
+    document.addEventListener("pointerdown", function (event) {
+      if (event.button !== 0 || prefersReducedMotion()) return;
+      var target = event.target;
+      var button = target && target.closest ? target.closest(selector) : null;
+      if (!button || button.disabled) return;
+      var rect = button.getBoundingClientRect();
+      var size = Math.max(rect.width, rect.height) * 1.6;
+      var ripple = document.createElement("span");
+      ripple.className = "btn-ripple";
+      ripple.setAttribute("aria-hidden", "true");
+      ripple.style.width = size + "px";
+      ripple.style.height = size + "px";
+      ripple.style.left = (event.clientX - rect.left) + "px";
+      ripple.style.top = (event.clientY - rect.top) + "px";
+      button.appendChild(ripple);
+      var remove = function () {
+        if (ripple.parentNode) ripple.parentNode.removeChild(ripple);
+      };
+      ripple.addEventListener("animationend", remove);
+      // Fallback in case the animation is interrupted or disabled.
+      window.setTimeout(remove, 700);
+    }, { passive: true });
   }
 
   // TRACE: Is Number — ENTER event logged to the browser console.
@@ -175,6 +241,22 @@
     return String(key)
       .replace(/_/g, " ")
       .replace(/\b[a-z]/g, function (char) { return char.toUpperCase(); });
+  }
+
+  // TRACE: Friendly Assessment — ENTER event logged to the browser console.
+  function friendlyAssessment(value) {
+    trace("friendlyAssessment", arguments);
+    if (!value || value === "NOT_DETERMINED") return "No verdict";
+    return humanizeKey(value);
+  }
+
+  // TRACE: Friendly Scope — ENTER event logged to the browser console.
+  function friendlyScope(value) {
+    trace("friendlyScope", arguments);
+    if (!value || value === "Measurements and experimental indicators only") {
+      return "Measurements and early signals only";
+    }
+    return value;
   }
 
   // TRACE: Evidence Label — ENTER event logged to the browser console.
@@ -496,12 +578,199 @@
     return box;
   }
 
+  var CARD_INFO_GUIDE = [
+    ["quick summary", "Combines metadata software checks and calibrated image signals.", "Compare the score against the review level and read the bullet reasons.", "Signals above the review level warrant closer manual inspection; not a final verdict."],
+    ["identity", "Records the file's SHA-256 hash, size, and detected format.", "Use the SHA-256 fingerprint to verify whether two copies are byte-for-byte identical.", "Any 1-bit change produces a completely different SHA-256 hash."],
+    ["metadata", "Reads embedded EXIF, XMP, PNG, and ICC tags plus thumbnail consistency.", "Check Software/Creator tags, dates, and whether the EXIF thumbnail matches the main image.", "Editing software tags or thumbnail mismatches indicate post-processing."],
+    ["error level", "Recompresses the image at a fixed quality and measures pixel-level differences.", "Brighter regions or high max_tile_z (>= 3.5) differ more from the rest of the image.", "Localized bright blocks can indicate spliced or edited areas; uniform darkness is normal after re-saving."],
+    ["jpeg compression", "Inspects JPEG quantization tables, estimated quality, and chroma subsampling.", "Compare estimated quality and quantization stats against typical camera defaults.", "Unusual tables or recompression signs show the image was re-saved by software."],
+    ["forensic signals", "Runs Noise Residual, Copy-Move, 2D FFT, RGB PCA, and 8x8 DCT checks.", "Switch tabs to inspect each derived map and check outlier/cluster counts.", "Consistent local outliers or matched clusters highlight regions for manual review."],
+    ["pdf", "Scans PDF structure, %%EOF incremental updates, fonts, text layers, and embedded images.", "Review revision count, creator/producer metadata, and any flagged embedded images.", "Multiple %%EOF revisions or mismatched fonts can indicate post-creation edits."],
+    ["consistency", "Checks page-to-page structural counts and layout outliers across a PDF.", "Look for pages flagged as statistical outliers compared to the document median.", "Outlier pages may have pasted images or altered page content."],
+    ["comparison", "Measures pixel, hash, and histogram differences between Image A and Image B.", "Use Overlay Blend, Difference Map, and Amplified Map to locate changed pixels.", "Bright areas in Difference/Amplified maps pinpoint exact edits between the two copies."],
+    ["notes", "Stores human examiner observations in the local SQLite database.", "Add notes after reviewing the measurements and export the PDF report.", "Documents your own findings alongside the automated measurements."]
+  ];
+
+  function buildInfoTip(title, subtitle) {
+    var lower = String(title || "").toLowerCase();
+    var entry = null;
+    for (var i = 0; i < CARD_INFO_GUIDE.length; i++) {
+      if (lower.indexOf(CARD_INFO_GUIDE[i][0]) !== -1) { entry = CARD_INFO_GUIDE[i]; break; }
+    }
+    var what = entry ? entry[1] : (subtitle || "Shows derived measurements for this section.");
+    var how = entry ? entry[2] : "Review the values and any highlighted outliers below.";
+    var ind = entry ? entry[3] : "Use these readings as clues alongside the other panels.";
+
+    var wrap = el("span", "info-tip");
+    var btn = el("button", "info-tip__btn", "i");
+    btn.type = "button";
+    btn.setAttribute("aria-label", "About " + title);
+    btn.setAttribute("aria-expanded", "false");
+
+    var pop = el("div", "info-tip__pop");
+    pop.setAttribute("role", "tooltip");
+    var p1 = el("p", ""); p1.appendChild(el("strong", "", "What it is: ")); p1.appendChild(document.createTextNode(what));
+    var p2 = el("p", ""); p2.appendChild(el("strong", "", "How to read: ")); p2.appendChild(document.createTextNode(how));
+    var p3 = el("p", ""); p3.appendChild(el("strong", "", "Indicates: ")); p3.appendChild(document.createTextNode(ind));
+    pop.appendChild(p1); pop.appendChild(p2); pop.appendChild(p3);
+
+    function placePop() {
+      var rect = btn.getBoundingClientRect();
+      var pw = Math.min(340, window.innerWidth - 24);
+      var left = Math.max(12, Math.min(rect.left, window.innerWidth - pw - 12));
+      var top = rect.bottom + 8;
+      pop.style.width = pw + "px";
+      pop.style.left = left + "px";
+      pop.style.top = top + "px";
+      var ph = pop.offsetHeight || 160;
+      if (top + ph > window.innerHeight - 12) {
+        pop.style.top = Math.max(12, rect.top - ph - 8) + "px";
+      }
+    }
+
+    wrap.addEventListener("mouseenter", placePop);
+    btn.addEventListener("focus", placePop);
+    btn.addEventListener("click", function (e) {
+      e.stopPropagation();
+      placePop();
+      var pinned = !wrap.classList.contains("is-pinned");
+      document.querySelectorAll(".info-tip.is-pinned").forEach(function (n) {
+        n.classList.remove("is-pinned");
+        var b = n.querySelector(".info-tip__btn");
+        if (b) b.setAttribute("aria-expanded", "false");
+      });
+      if (pinned) {
+        wrap.classList.add("is-pinned");
+        btn.setAttribute("aria-expanded", "true");
+      }
+    });
+
+    wrap.appendChild(btn);
+    wrap.appendChild(pop);
+    return wrap;
+  }
+
+  function syncSegmentedPill(seg, animate) {
+    if (!seg) return;
+    var pill = seg.querySelector(".segmented__pill");
+    if (!pill) {
+      pill = el("span", "segmented__pill");
+      pill.setAttribute("aria-hidden", "true");
+      seg.insertBefore(pill, seg.firstChild);
+    }
+    var active = seg.querySelector('button[aria-pressed="true"]');
+    if (!active) return;
+    var nextX = active.offsetLeft + "px";
+    var nextY = active.offsetTop + "px";
+    var moved = pill.dataset.lastX !== nextX || pill.dataset.lastY !== nextY;
+    pill.style.width = active.offsetWidth + "px";
+    pill.style.height = active.offsetHeight + "px";
+    pill.style.translate = nextX + " " + nextY;
+    pill.dataset.lastX = nextX;
+    pill.dataset.lastY = nextY;
+    if (animate && moved && !prefersReducedMotion()) {
+      pill.classList.remove("is-gliding");
+      void pill.offsetWidth;
+      pill.classList.add("is-gliding");
+      clearTimeout(pill._glideTimer);
+      pill._glideTimer = setTimeout(function () { pill.classList.remove("is-gliding"); }, 560);
+    }
+    if (!seg.classList.contains("is-pill-ready")) {
+      requestAnimationFrame(function () { seg.classList.add("is-pill-ready"); });
+    }
+  }
+
+  function refreshAllSegmentedPills() {
+    document.querySelectorAll(".segmented").forEach(function (seg) { syncSegmentedPill(seg, false); });
+  }
+
+  function spawnWaterDrop(btn, e) {
+    if (!btn || prefersReducedMotion()) return;
+    var rect = btn.getBoundingClientRect();
+    var x = (e && typeof e.clientX === "number" && e.clientX > 0) ? (e.clientX - rect.left) : (rect.width / 2);
+    var y = (e && typeof e.clientY === "number" && e.clientY > 0) ? (e.clientY - rect.top) : (rect.height / 2);
+    var ring = el("span", "water-drop-ripple");
+    ring.style.left = x + "px";
+    ring.style.top = y + "px";
+    btn.appendChild(ring);
+    setTimeout(function () { if (ring.parentNode) ring.parentNode.removeChild(ring); }, 640);
+  }
+
+  document.addEventListener("click", function (e) {
+    var modeBtn = e.target && e.target.closest ? e.target.closest(".mode-tab") : null;
+    if (modeBtn) spawnWaterDrop(modeBtn, e);
+    var btn = e.target && e.target.closest ? e.target.closest(".segmented button") : null;
+    if (!btn) return;
+    spawnWaterDrop(btn, e);
+    var seg = btn.closest(".segmented");
+    if (seg) requestAnimationFrame(function () { syncSegmentedPill(seg, true); });
+  });
+
+  if (typeof window !== "undefined") {
+    var appContent = document.querySelector(".app-content");
+    var bounceTimer = null;
+    var clearTimer = null;
+    window.addEventListener("wheel", function (e) {
+      if (!appContent || prefersReducedMotion()) return;
+      var atTop = window.scrollY <= 1 && e.deltaY < 0;
+      var maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+      var atBottom = maxScroll > 0 && window.scrollY >= maxScroll - 1 && e.deltaY > 0;
+      if (!atTop && !atBottom) return;
+      var pull = atTop
+        ? Math.min(24, Math.abs(e.deltaY) * 0.2)
+        : -Math.min(24, Math.abs(e.deltaY) * 0.2);
+      clearTimeout(clearTimer);
+      appContent.style.transition = "transform 90ms ease-out";
+      appContent.style.transform = "translateY(" + pull.toFixed(1) + "px)";
+      clearTimeout(bounceTimer);
+      bounceTimer = setTimeout(function () {
+        appContent.style.transition = "transform 420ms cubic-bezier(0.34, 1.56, 0.64, 1)";
+        appContent.style.transform = "translateY(0px)";
+        clearTimer = setTimeout(function () {
+          appContent.style.transform = "";
+          appContent.style.transition = "";
+        }, 430);
+      }, 95);
+    }, { passive: true });
+  }
+
+  if (typeof MutationObserver !== "undefined") {
+    var segObserver = new MutationObserver(function () {
+      requestAnimationFrame(refreshAllSegmentedPills);
+    });
+    if (document.body) segObserver.observe(document.body, { childList: true, subtree: true });
+  }
+  window.addEventListener("resize", refreshAllSegmentedPills);
+
+  var toggleHistoryBtn = document.getElementById("toggleSidebarHistoryBtn");
+  var sidebarHistoryWrap = document.getElementById("sidebarHistoryWrap");
+  if (toggleHistoryBtn && sidebarHistoryWrap) {
+    toggleHistoryBtn.addEventListener("click", function () {
+      var isHidden = !sidebarHistoryWrap.hidden;
+      sidebarHistoryWrap.hidden = isHidden;
+      toggleHistoryBtn.setAttribute("aria-expanded", isHidden ? "false" : "true");
+      toggleHistoryBtn.textContent = isHidden ? "Show history" : "Hide history";
+      if (!isHidden) replayEnter(sidebarHistoryWrap);
+    });
+  }
+
+  document.addEventListener("click", function (e) {
+    if (e.target && e.target.closest && e.target.closest(".info-tip")) return;
+    document.querySelectorAll(".info-tip.is-pinned").forEach(function (n) {
+      n.classList.remove("is-pinned");
+      var b = n.querySelector(".info-tip__btn");
+      if (b) b.setAttribute("aria-expanded", "false");
+    });
+  });
+
   // TRACE: Card — ENTER event logged to the browser console.
   function card(title, subtitle, bodyNodes) {
     trace("card", arguments);
     var wrap = el("section", "card");
     var head = el("div", "card__head");
-    head.appendChild(el("h3", "", title));
+    var h3 = el("h3", "", title);
+    h3.appendChild(buildInfoTip(title, subtitle));
+    head.appendChild(h3);
     if (subtitle) head.appendChild(el("p", "", subtitle));
     wrap.appendChild(head);
     var body = el("div", "card__body");
@@ -571,30 +840,30 @@
     if (status === "unsupported") box.className = "summary summary--unsupported";
 
     var top = el("div", "summary__top");
-    var badgeText = complete ? (evidence.assessment || "NOT_DETERMINED")
-      : status === "pipeline_pending" ? "PIPELINE PENDING" : "UNSUPPORTED";
+    var badgeText = complete ? friendlyAssessment(evidence.assessment)
+      : status === "pipeline_pending" ? "Still processing" : "Not supported";
     top.appendChild(el("span", "summary__badge", badgeText));
     top.appendChild(el("span", "summary__scope", complete
-      ? (evidence.assessment_scope || "Measurements and experimental indicators only")
+      ? friendlyScope(evidence.assessment_scope)
       : (result.message || "No measurements were produced for this input")));
     box.appendChild(top);
 
     if (complete) {
-      box.appendChild(el("h3", "", "No authenticity determination is produced"));
-      box.appendChild(el("p", "", "The engine reports descriptive measurements and experimental indicators for human-assisted examination. It does not establish whether this file is authentic or manipulated."));
+      box.appendChild(el("h3", "", "No final verdict is produced"));
+      box.appendChild(el("p", "", "This tool shows measurements and early signals for you to review. It does not decide whether a file is real, edited, or fake."));
 
       var descriptive = isObject(evidence.descriptive_measurements) ? evidence.descriptive_measurements : {};
       var experimental = isObject(evidence.experimental_indicators) ? evidence.experimental_indicators : {};
 
       var split = el("div", "summary__split");
       split.appendChild(summaryGroup(
-        "Descriptive measurements",
+        "What was measured",
         Object.keys(descriptive),
         "None reported for this input.",
         true
       ));
       split.appendChild(summaryGroup(
-        "Experimental indicators · not validated",
+        "Early signals · for review only",
         Object.keys(experimental),
         "None reported for this input.",
         false
@@ -605,8 +874,8 @@
       box.appendChild(el(
         "p",
         "summary__meta",
-        "Scope: NOT_DETERMINED · Validated triggers: " + triggers +
-        " · The assessment layer does not produce a verdict."
+        "No verdict · Confirmed triggers: " + triggers +
+        " · This tool does not decide whether a file is real or fake."
       ));
     } else if (status === "pipeline_pending") {
       box.appendChild(el("h3", "", "Analysis pipeline not implemented"));
@@ -633,7 +902,7 @@
       if (isDescriptive) {
         chips.appendChild(chip(evidenceLabel(key), true));
       } else {
-        chips.appendChild(chip(evidenceLabel(key) + " · experimental"));
+        chips.appendChild(chip(evidenceLabel(key) + " · for review"));
       }
     });
     group.appendChild(chips);
@@ -726,16 +995,17 @@
   // TRACE: Processor Status Block — ENTER event logged to the browser console.
   function processorStatusBlock(status) {
     trace("processorStatusBlock", arguments);
-    var wrap = el("div");
-    wrap.appendChild(sectionLabel("Processor status"));
     if (!isObject(status) || !Object.keys(status).length) {
-      wrap.appendChild(el("p", "hint", "No processor status was reported."));
-      return wrap;
+      var empty = el("div");
+      empty.appendChild(sectionLabel("Processor status"));
+      empty.appendChild(el("p", "hint", "No processor status was reported."));
+      return empty;
     }
 
+    var names = Object.keys(status);
     var pills = el("div", "pills");
     var errors = [];
-    Object.keys(status).forEach(function (name) {
+    names.forEach(function (name) {
       var info = isObject(status[name]) ? status[name] : {};
       var value = info.status || "unknown";
       var text = humanizeKey(name) + " · " + value;
@@ -756,14 +1026,23 @@
         errors.push(humanizeKey(name) + ": " + (info.error || "No error detail reported."));
       }
     });
-    wrap.appendChild(pills);
 
+    var details = el("details", "raw");
+    var summaryText = "Processor status · " + names.length + " processor" +
+      (names.length === 1 ? "" : "s") +
+      (errors.length ? " · " + errors.length + " failed" : " · no failures");
+    details.appendChild(el("summary", "", summaryText));
+
+    var body = el("div", "raw__body raw__stack");
+    body.appendChild(pills);
     if (errors.length) {
       var list = el("ul", "processor-errors");
       errors.forEach(function (message) { list.appendChild(el("li", "", message)); });
-      wrap.appendChild(list);
+      body.appendChild(list);
     }
-    return wrap;
+    body.appendChild(el("p", "hint", "Per-processor completion, duration and error details. Expand only when auditing processor coverage."));
+    details.appendChild(body);
+    return details;
   }
 
   /* ============================================================
@@ -816,12 +1095,31 @@
       elaImage.src = ela.ela_image_base64;
       elaImage.alt = "Derived Error Level Analysis visualization for " + (payload.filename || "the selected file");
       elaImage.loading = "lazy";
-      elaImage.style.filter = "brightness(" + (state.gain / 100) + ")";
+      elaImage.style.filter = "brightness(" + (state.gain / 100) + ") contrast(" + (state.contrast / 100) + ")";
       elaPane.appendChild(elaImage);
       elaPane.appendChild(el("figcaption", "", "ELA map · derived recompression visualization"));
 
       viewer.appendChild(originalPane);
       viewer.appendChild(elaPane);
+
+      var toolbar = el("div", "ela-toolbar");
+      toolbar.appendChild(toggle);
+
+      var loupeControls = el("div", "loupe-controls");
+      var loupeBtn = el("button", "loupe-toggle", "Magnifier Loupe (2.5x)");
+      loupeBtn.type = "button";
+      loupeBtn.setAttribute("aria-pressed", state.loupeEnabled ? "true" : "false");
+      loupeBtn.onclick = function () {
+        state.loupeEnabled = !state.loupeEnabled;
+        loupeBtn.setAttribute("aria-pressed", state.loupeEnabled ? "true" : "false");
+        originalPane.classList.toggle("is-loupe-active", state.loupeEnabled);
+        elaPane.classList.toggle("is-loupe-active", state.loupeEnabled);
+      };
+      loupeControls.appendChild(loupeBtn);
+      toolbar.appendChild(loupeControls);
+
+      attachLoupe(originalPane, originalImage, false);
+      attachLoupe(elaPane, elaImage, true);
 
       var modes = [
         ["side", "Side-by-Side"],
@@ -839,12 +1137,13 @@
           modeButtons.forEach(function (pair) {
             pair[0].setAttribute("aria-pressed", pair[1] === state.viewMode ? "true" : "false");
           });
+          replayEnter(viewer);
         };
         modeButtons.push([button, mode[0]]);
         toggle.appendChild(button);
       });
 
-      nodes.push(toggle);
+      nodes.push(toolbar);
       nodes.push(viewer);
       nodes.push(gainControl(elaImage));
       nodes.push(downloadElaRow(payload, ela));
@@ -874,12 +1173,54 @@
     );
   }
 
+  function attachLoupe(pane, imgEl, applyFilter) {
+    if (!pane || !imgEl) return;
+    var lens = el("div", "loupe-lens");
+    lens.hidden = true;
+    pane.appendChild(lens);
+
+    function updateLens(event) {
+      if (!state.loupeEnabled) {
+        lens.hidden = true;
+        return;
+      }
+      var rect = imgEl.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      var x = event.clientX - rect.left;
+      var y = event.clientY - rect.top;
+      if (x < 0 || y < 0 || x > rect.width || y > rect.height) {
+        lens.hidden = true;
+        return;
+      }
+      var zoom = state.loupeZoom || 2.5;
+      lens.hidden = false;
+      lens.style.left = (imgEl.offsetLeft + x) + "px";
+      lens.style.top = (imgEl.offsetTop + y) + "px";
+      lens.style.backgroundImage = "url(" + imgEl.src + ")";
+      lens.style.backgroundSize = (rect.width * zoom) + "px " + (rect.height * zoom) + "px";
+      lens.style.backgroundPosition = (-(x * zoom - 74)) + "px " + (-(y * zoom - 74)) + "px";
+      lens.style.filter = applyFilter
+        ? "brightness(" + (state.gain / 100) + ") contrast(" + (state.contrast / 100) + ")"
+        : "none";
+    }
+
+    imgEl.addEventListener("mousemove", updateLens);
+    imgEl.addEventListener("mouseleave", function () { lens.hidden = true; });
+  }
+
   // TRACE: Gain Control — ENTER event logged to the browser console.
   function gainControl(elaImage) {
     trace("gainControl", arguments);
-    var wrap = el("div", "gain");
+    var container = el("div", "level-sweep");
 
-    var label = el("label", "", "Visualization gain");
+    function applyFilter() {
+      if (elaImage) {
+        elaImage.style.filter = "brightness(" + (state.gain / 100) + ") contrast(" + (state.contrast / 100) + ")";
+      }
+    }
+
+    var wrap = el("div", "gain");
+    var label = el("label", "", "Level-sweep brightness");
     label.setAttribute("for", "elaGain");
 
     var output = el("output", "", state.gain + "%");
@@ -889,7 +1230,7 @@
     var range = el("input");
     range.type = "range";
     range.id = "elaGain";
-    range.min = "100";
+    range.min = "50";
     range.max = "400";
     range.step = "10";
     range.value = String(state.gain);
@@ -899,17 +1240,47 @@
       if (!isFinite(value)) value = 100;
       state.gain = value;
       output.textContent = value + "%";
-      if (elaImage) elaImage.style.filter = "brightness(" + (value / 100) + ")";
+      applyFilter();
     };
-
-    var hint = el("p", "hint", "Derived display gain only — original file unmodified.");
-    hint.id = "elaGainHint";
 
     wrap.appendChild(label);
     wrap.appendChild(output);
     wrap.appendChild(range);
-    wrap.appendChild(hint);
-    return wrap;
+
+    var cWrap = el("div", "gain");
+    var cLabel = el("label", "", "Level-sweep contrast");
+    cLabel.setAttribute("for", "elaContrast");
+
+    var cOutput = el("output", "", state.contrast + "%");
+    cOutput.setAttribute("for", "elaContrast");
+    cOutput.id = "elaContrastValue";
+
+    var cRange = el("input");
+    cRange.type = "range";
+    cRange.id = "elaContrast";
+    cRange.min = "50";
+    cRange.max = "300";
+    cRange.step = "10";
+    cRange.value = String(state.contrast);
+    cRange.oninput = function () {
+      var value = parseInt(cRange.value, 10);
+      if (!isFinite(value)) value = 100;
+      state.contrast = value;
+      cOutput.textContent = value + "%";
+      applyFilter();
+    };
+
+    cWrap.appendChild(cLabel);
+    cWrap.appendChild(cOutput);
+    cWrap.appendChild(cRange);
+
+    var hint = el("p", "hint", "Derived display level-sweep (brightness & contrast) only — original file unmodified.");
+    hint.id = "elaGainHint";
+
+    container.appendChild(wrap);
+    container.appendChild(cWrap);
+    container.appendChild(hint);
+    return container;
   }
 
   // TRACE: Download Ela Row — ENTER event logged to the browser console.
@@ -1087,6 +1458,46 @@
         nodes.push(subfactsBlock("PNG text chunks", chunkPairs));
       }
 
+      var hasRawTagGroups = isObject(metadata.raw_tags) && Object.keys(metadata.raw_tags).length;
+      var hasRawXmp = typeof metadata.xmp_raw === "string" && !!metadata.xmp_raw;
+      if (hasRawTagGroups || hasRawXmp) {
+        var rawNodeList = [];
+        var rawGroupCount = 0;
+        if (hasRawTagGroups) {
+          var rawGroupLabels = {
+            exif_ifd0: "Raw EXIF tags (IFD0)",
+            exif: "Raw EXIF tags (EXIF IFD)",
+            gps: "Raw EXIF tags (GPS IFD)",
+            ifd1: "Raw EXIF tags (IFD1 / thumbnail)",
+            png_info: "Raw PNG info tags"
+          };
+          Object.keys(metadata.raw_tags).forEach(function (groupKey) {
+            var group = metadata.raw_tags[groupKey];
+            if (!isObject(group) || !Object.keys(group).length) return;
+            var groupPairs = Object.keys(group).sort().map(function (tagKey) {
+              return [humanizeKey(tagKey), formatValue(group[tagKey]) || "Empty"];
+            });
+            rawNodeList.push(subfactsBlock(rawGroupLabels[groupKey] || humanizeKey(groupKey), groupPairs));
+            rawGroupCount += 1;
+          });
+        }
+        if (hasRawXmp) {
+          rawNodeList.push(sectionLabel("Raw XMP packet"));
+          rawNodeList.push(el("pre", "", metadata.xmp_raw));
+        }
+
+        var rawDetails = el("details", "raw");
+        var rawSummary = "Show raw EXIF / PNG tags" + (hasRawXmp ? " & XMP packet" : "");
+        if (rawGroupCount) {
+          rawSummary += " · " + rawGroupCount + " tag group" + (rawGroupCount === 1 ? "" : "s");
+        }
+        rawDetails.appendChild(el("summary", "", rawSummary));
+        var rawBody = el("div", "raw__body raw__stack");
+        rawNodeList.forEach(function (rawNode) { rawBody.appendChild(rawNode); });
+        rawDetails.appendChild(rawBody);
+        nodes.push(rawDetails);
+      }
+
       if (Array.isArray(metadata.present_fields) && metadata.present_fields.length) {
         nodes.push(sectionLabel("Fields present in file"));
         var presentChips = el("div", "chips");
@@ -1196,20 +1607,6 @@
       ["File size", isObject(jpeg.file) ? sizeText(jpeg.file.size_bytes) : null]
     ]));
 
-    nodes.push(sectionLabel("Chroma subsampling components"));
-    if (components.length) {
-      var componentList = el("ul", "bullet-list");
-      components.forEach(function (component) {
-        var id = component.component_id === undefined ? "?" : component.component_id;
-        var horizontal = component.horizontal_sampling === undefined ? "?" : component.horizontal_sampling;
-        var vertical = component.vertical_sampling === undefined ? "?" : component.vertical_sampling;
-        componentList.appendChild(el("li", "", "Component " + id + ": " + horizontal + "×" + vertical + " sampling"));
-      });
-      nodes.push(componentList);
-    } else {
-      nodes.push(el("p", "hint", "No component sampling data was reported."));
-    }
-
     var tableKeys = Object.keys(tables);
     var luminance = null;
     if (tableKeys.length) {
@@ -1222,17 +1619,34 @@
       if (Array.isArray(preferred) && preferred.length >= 64) luminance = preferred;
     }
 
-    if (luminance) {
-      var details = el("details", "qmatrix");
-      details.appendChild(el("summary", "", "Show 8×8 luminance quantization table"));
-      var body = el("div", "qmatrix__body");
-      body.appendChild(quantizationMatrix(luminance));
-      body.appendChild(el("p", "hint", "Values are the 64 luminance quantization steps read from the JPEG stream, in raster order."));
-      details.appendChild(body);
-      nodes.push(details);
+    var compressionDetails = el("details", "qmatrix");
+    compressionDetails.appendChild(el("summary", "", "Quantization tables & chroma sampling details"));
+    var compressionBody = el("div", "qmatrix__body raw__stack");
+
+    compressionBody.appendChild(sectionLabel("Chroma subsampling components"));
+    if (components.length) {
+      var componentList = el("ul", "bullet-list");
+      components.forEach(function (component) {
+        var id = component.component_id === undefined ? "?" : component.component_id;
+        var horizontal = component.horizontal_sampling === undefined ? "?" : component.horizontal_sampling;
+        var vertical = component.vertical_sampling === undefined ? "?" : component.vertical_sampling;
+        componentList.appendChild(el("li", "", "Component " + id + ": " + horizontal + "×" + vertical + " sampling"));
+      });
+      compressionBody.appendChild(componentList);
     } else {
-      nodes.push(el("p", "hint", "No 8×8 luminance quantization table was reported."));
+      compressionBody.appendChild(el("p", "hint", "No component sampling data was reported."));
     }
+
+    if (luminance) {
+      compressionBody.appendChild(sectionLabel("8×8 luminance quantization table"));
+      compressionBody.appendChild(quantizationMatrix(luminance));
+      compressionBody.appendChild(el("p", "hint", "Values are the 64 luminance quantization steps read from the JPEG stream, in raster order."));
+    } else {
+      compressionBody.appendChild(el("p", "hint", "No 8×8 luminance quantization table was reported."));
+    }
+
+    compressionDetails.appendChild(compressionBody);
+    nodes.push(compressionDetails);
 
     if (jpeg.note) nodes.push(el("p", "hint", jpeg.note));
 
@@ -1344,44 +1758,72 @@
     var evidence = isObject(analysis.evidence) ? analysis.evidence : {};
     var experimental = isObject(evidence.experimental_indicators) ? evidence.experimental_indicators : {};
     var fusion = isObject(experimental.calibrated_fusion) ? experimental.calibrated_fusion : null;
-    if (!fusion) return null;
-
-    var score = isNumber(fusion.score) ? fusion.score : null;
-    var threshold = isNumber(fusion.threshold) ? fusion.threshold : null;
-    var aboveThreshold = fusion.above_threshold === true
-      ? "true"
-      : (fusion.above_threshold === false ? "false" : null);
-
-    var disclaimer = (typeof fusion.note === "string" && fusion.note.trim())
-      ? fusion.note.trim()
-      : "Experimental calibrated fusion score; does not prove forgery or authenticity.";
+    var triage = isObject(evidence.triage_summary) ? evidence.triage_summary : null;
+    if (!fusion && !triage) return null;
 
     var nodes = [];
     var badgeRow = el("div", "chips");
-    badgeRow.appendChild(chip("Experimental", false));
-    badgeRow.appendChild(chip("not validated", true));
-    badgeRow.appendChild(chip("assessment: NOT_DETERMINED", true));
+    badgeRow.appendChild(chip("Early signal", false));
+    badgeRow.appendChild(chip("For review only", true));
+    badgeRow.appendChild(chip("No final decision", true));
     nodes.push(badgeRow);
 
-    nodes.push(facts([
-      ["score", score === null ? null : fmtNum(score, 4)],
-      ["threshold", threshold === null ? null : fmtNum(threshold, 4)],
-      ["above_threshold", aboveThreshold]
-    ]));
+    if (triage && triage.headline) {
+      nodes.push(el("p", "triage-headline", triage.headline));
+      var triageFacts = [];
+      if (triage.status) {
+        triageFacts.push(["Overall note", humanizeKey(triage.status)]);
+      }
+      if (Array.isArray(triage.editing_software_detected) && triage.editing_software_detected.length) {
+        triageFacts.push(["Editing software found in file details", triage.editing_software_detected.join(", ")]);
+      }
+      if (triageFacts.length) nodes.push(facts(triageFacts));
 
-    nodes.push(sectionLabel("Disclaimer"));
-    nodes.push(el("p", "hint", disclaimer));
-    nodes.push(el(
-      "p",
-      "hint",
-      "Experimental signal only. `above_threshold` compares `score` with `threshold` for this indicator; it is not a verdict. The overall assessment remains NOT_DETERMINED and no binary conclusion about manipulation or authenticity is produced."
-    ));
+      if (Array.isArray(triage.reasons) && triage.reasons.length) {
+        nodes.push(sectionLabel("What stood out"));
+        nodes.push(bulletList(triage.reasons));
+      }
+    }
 
-    return card(
-      "Experimental Calibrated Fusion Indicator",
-      "Calibrated logistic fusion over experimental signals (`experimental_indicators.calibrated_fusion`); not proof of manipulation or authenticity.",
+    if (fusion) {
+      var score = isNumber(fusion.score) ? fusion.score : null;
+      var threshold = isNumber(fusion.threshold) ? fusion.threshold : null;
+      var aboveThreshold = fusion.above_threshold === true
+        ? "Yes"
+        : (fusion.above_threshold === false ? "No" : null);
+
+      var backendNote = typeof fusion.note === "string" ? fusion.note.trim() : "";
+      var disclaimer = backendNote && backendNote !== "Experimental calibrated fusion score; does not prove forgery or authenticity."
+        ? backendNote
+        : "Combined signal score from early signals; it does not prove whether a file was edited or is authentic.";
+
+      nodes.push(facts([
+        ["Overall signal score", score === null ? null : fmtNum(score, 4)],
+        ["Review level", threshold === null ? null : fmtNum(threshold, 4)],
+        ["Above review level", aboveThreshold]
+      ]));
+
+      nodes.push(sectionLabel("What this means"));
+      nodes.push(el("p", "hint", disclaimer));
+      nodes.push(el(
+        "p",
+        "hint",
+        "A higher score means more early signals lined up for this file. It is not a probability that the file was faked, it is not a verdict, and no final decision has been made."
+      ));
+    } else {
+      nodes.push(notice(
+        "No combined signal score was produced for this file. The quick summary above is still available for review.",
+        "warn"
+      ));
+    }
+
+    var cardNode = card(
+      "Quick summary",
+      "A plain-English overview of early signals. Use it to decide what to review first - not as proof that a file was edited or is authentic.",
       nodes
     );
+    cardNode.classList.add("card--triage");
+    return cardNode;
   }
 
   /* ============================================================
@@ -1414,7 +1856,7 @@
       ));
     }
 
-    nodes.push(sectionLabel("Review candidates · experimental"));
+    nodes.push(sectionLabel("Review candidates · early signals"));
     if (review.length) {
       var reviewChips = el("div", "chips");
       review.forEach(function (page) { reviewChips.appendChild(chip("Page " + page)); });
@@ -1425,7 +1867,7 @@
         "Review candidates are relative statistical outliers in this document. Legitimate layout or content differences can produce the same signal; the flag is not evidence of manipulation."
       ));
     } else {
-      nodes.push(el("p", "hint", "No pages exceeded the experimental review threshold."));
+      nodes.push(el("p", "hint", "No pages were above the review level."));
     }
 
     if (pages.length) {
@@ -1472,7 +1914,7 @@
 
     return card(
       "PDF structural & page consistency",
-      "Per-page structural facts and experimental statistical comparison across pages.",
+      "Per-page layout details and a comparison across pages.",
       nodes
     );
   }
@@ -1703,6 +2145,7 @@
     var noise = isObject(analysis.noise_residual) ? analysis.noise_residual : null;
     var cm = isObject(analysis.copy_move) ? analysis.copy_move : null;
     var freq = isObject(analysis.frequency_analysis) ? analysis.frequency_analysis : null;
+    var pca = isObject(analysis.pca_analysis) ? analysis.pca_analysis : null;
     var dct = isObject(analysis.dct_localization) ? analysis.dct_localization : null;
 
     var tabs = [];
@@ -1712,6 +2155,7 @@
         label: "Noise Residual",
         src: noise.noise_map_base64,
         caption: "Edge-masked Immerkaer noise residual map (" + (noise.outlier_tile_count || 0) + " outlier tile(s)).",
+        lookFor: "Look for isolated patches with noticeably smoother or grainier texture than their surroundings.",
         note: noise.note,
         facts: [
           ["Global noise std", noise.global_noise_std],
@@ -1727,6 +2171,7 @@
         label: "Copy-Move (ORB)",
         src: cm.copymove_map_base64,
         caption: "Clustered ORB keypoint pairs (" + (cm.cluster_count || 0) + " consistent cluster(s)).",
+        lookFor: "Look for repeated shapes joined by matching keypoint lines in different parts of the image.",
         note: cm.note,
         facts: [
           ["Keypoints", cm.keypoint_count],
@@ -1742,6 +2187,7 @@
         label: "2D FFT Spectrum",
         src: freq.fft_image_base64,
         caption: "Centered 2D FFT log-magnitude spectrum.",
+        lookFor: "Look for bright periodic spikes or unusual directional streaks in the spectrum.",
         note: freq.note,
         facts: [
           ["Low-freq energy", fmtPercent(radial.low_freq_ratio, 1)],
@@ -1755,12 +2201,31 @@
         key: "dct",
         label: "8×8 DCT Overlay",
         src: dct.overlay_image_base64,
-        caption: "Experimental JPEG 8×8 DCT alignment outlier overlay (" + (dct.candidate_region_count || 0) + " region(s)).",
+        caption: "Early-signal JPEG 8×8 DCT alignment outlier overlay (" + (dct.candidate_region_count || 0) + " region(s)).",
+        lookFor: "Look for boxed 8×8 blocks where compression alignment differs from nearby areas.",
         note: dct.note,
         facts: [
           ["8×8 blocks", dct.block_count],
           ["Median alignment", dct.median_compression_alignment],
           ["Candidate regions", dct.candidate_region_count]
+        ]
+      });
+    }
+    if (pca && pca.pca_image_base64) {
+      var pcaVariance = Array.isArray(pca.explained_variance) ? pca.explained_variance : [];
+      tabs.push({
+        key: "pca",
+        label: "RGB PCA",
+        src: pca.pca_image_base64,
+        caption: "RGB principal-component projection (decorrelated color axes).",
+        lookFor: "Look for color-separated regions that stand out from the surrounding projection.",
+        note: pca.note,
+        facts: [
+          ["Explained variance", pcaVariance.length ? pcaVariance.join(" · ") : "Not reported"],
+          ["Method", pca.method],
+          ["Visualization size", pca.visualization_width && pca.visualization_height
+            ? pca.visualization_width + "×" + pca.visualization_height
+            : "Not reported"]
         ]
       });
     }
@@ -1775,8 +2240,10 @@
     var stage = el("figure", "viz-stage");
     var img = el("img");
     var caption = el("figcaption", "");
+    var lookForNode = el("p", "viz-lookfor");
     stage.appendChild(img);
     stage.appendChild(caption);
+    stage.appendChild(lookForNode);
 
     var metaBox = el("div");
     var dlRow = el("div", "button-row");
@@ -1794,12 +2261,15 @@
       img.src = tab.src;
       img.alt = tab.label;
       caption.textContent = tab.caption;
+      lookForNode.textContent = tab.lookFor ? ("What to look for: " + tab.lookFor) : "";
+      lookForNode.hidden = !tab.lookFor;
       clearNode(metaBox);
       metaBox.appendChild(facts(tab.facts));
       if (tab.note) metaBox.appendChild(notice(tab.note, "warn"));
       buttons.forEach(function (pair) {
         pair[0].setAttribute("aria-pressed", pair[1].key === tab.key ? "true" : "false");
       });
+      replayEnter(stage);
     }
 
     tabs.forEach(function (tab) {
@@ -1831,8 +2301,8 @@
     }
 
     return card(
-      "Multi-signal localization & frequency maps (experimental)",
-      "Independent deterministic overlays on derived copies; none establish manipulation on their own.",
+      "Visual maps and frequency views (early signals)",
+      "Separate visual overlays on derived copies; none prove manipulation on their own.",
       nodes
     );
   }
@@ -1942,6 +2412,7 @@
     clearNode(dom.results);
 
     dom.results.appendChild(summaryCard(payload));
+    dom.results.appendChild(calibratedFusionCard(payload));
     dom.results.appendChild(identityCard(payload));
 
     if (result.status === "analysis_complete") {
@@ -1951,7 +2422,6 @@
         metadataCard(payload),
         jpegCard(payload),
         measurementsCard(payload),
-        calibratedFusionCard(payload),
         pdfCard(payload),
         pdfDeepCard(payload)
       ];
@@ -2317,18 +2787,8 @@
     }).then(function (data) {
       var version = data && (data.version || data.software_version);
       state.softwareVersion = version || null;
-      dom.serviceDot.className = "service__dot service__dot--online";
-      dom.serviceText.textContent = "Engine ready" + (version ? " · v" + version : "");
-      if (version) {
-        dom.softwareVersion.hidden = false;
-        dom.softwareVersion.textContent = "Engine v" + version;
-        dom.footerVersion.textContent = "Engine software v" + version + " · Measurements, not verdicts.";
-      }
     }).catch(function () {
-      dom.serviceDot.className = "service__dot service__dot--offline";
-      dom.serviceText.textContent = "Engine offline";
-      dom.softwareVersion.hidden = true;
-      dom.footerVersion.textContent = "Measurements, not verdicts.";
+      state.softwareVersion = null;
     });
   }
 
@@ -2365,8 +2825,20 @@
     dom.refreshSavedBtn = document.getElementById("refreshSavedBtn");
     dom.modeSingleBtn = document.getElementById("modeSingleBtn");
     dom.modeCompareBtn = document.getElementById("modeCompareBtn");
+    dom.modeBatchBtn = document.getElementById("modeBatchBtn");
+    dom.modeBar = document.querySelector(".mode-bar");
+    dom.modePill = dom.modeBar ? dom.modeBar.querySelector(".mode-bar__pill") : null;
     dom.singleWorkspace = document.getElementById("singleWorkspace");
     dom.compareWorkspace = document.getElementById("compareWorkspace");
+    dom.batchWorkspace = document.getElementById("batchWorkspace");
+    dom.batchInput = document.getElementById("batchInput");
+    dom.batchMeta = document.getElementById("batchMeta");
+    dom.batchStartBtn = document.getElementById("batchStartBtn");
+    dom.batchClearBtn = document.getElementById("batchClearBtn");
+    dom.batchProgress = document.getElementById("batchProgress");
+    dom.batchHint = document.getElementById("batchHint");
+    dom.batchEmpty = document.getElementById("batchEmpty");
+    dom.batchResults = document.getElementById("batchResults");
     dom.compareInputA = document.getElementById("compareInputA");
     dom.compareInputB = document.getElementById("compareInputB");
     dom.compareMetaA = document.getElementById("compareMetaA");
@@ -2377,10 +2849,6 @@
     dom.compareEmpty = document.getElementById("compareEmpty");
     dom.compareResults = document.getElementById("compareResults");
     dom.toast = document.getElementById("toast");
-    dom.serviceDot = document.getElementById("serviceDot");
-    dom.serviceText = document.getElementById("serviceText");
-    dom.softwareVersion = document.getElementById("softwareVersion");
-    dom.footerVersion = document.getElementById("footerVersion");
 
     dom.dropzone.onclick = function () { dom.fileInput.click(); };
     dom.dropzone.onkeydown = function (event) {
@@ -2428,6 +2896,8 @@
     if (dom.refreshSavedBtn) dom.refreshSavedBtn.onclick = loadSavedExaminations;
     initModeTabs();
     initComparator();
+    initBatchUploader();
+    initButtonRipples();
 
     renderHistory();
     loadSavedExaminations();
@@ -2484,21 +2954,242 @@
       .catch(function () { /* non-fatal */ });
   }
 
+  // TRACE: Position Mode Pill — glide the active pill to the selected tab.
+  function positionModePill(stretch) {
+    trace("positionModePill", arguments);
+    if (!dom.modeBar || !dom.modePill) return;
+    var selected = dom.modeBar.querySelector('.mode-tab[aria-selected="true"]');
+    if (!selected) return;
+    var barRect = dom.modeBar.getBoundingClientRect();
+    var tabRect = selected.getBoundingClientRect();
+    var nextTranslate = (tabRect.left - barRect.left - dom.modeBar.clientLeft) + "px " +
+      (tabRect.top - barRect.top - dom.modeBar.clientTop) + "px";
+    var moved = dom.modePill.style.translate !== nextTranslate;
+    dom.modePill.style.width = tabRect.width + "px";
+    dom.modePill.style.height = tabRect.height + "px";
+    dom.modePill.style.translate = nextTranslate;
+    if (stretch && moved && !prefersReducedMotion()) {
+      dom.modePill.classList.remove("is-gliding");
+      // Force a reflow so the liquid stretch restarts on rapid switches.
+      void dom.modePill.offsetWidth;
+      dom.modePill.classList.add("is-gliding");
+      window.clearTimeout(pillStretchTimer);
+      pillStretchTimer = window.setTimeout(function () {
+        dom.modePill.classList.remove("is-gliding");
+      }, 520);
+    }
+  }
+
   // TRACE: Init Mode Tabs — ENTER event logged to the browser console.
   function initModeTabs() {
     trace("initModeTabs", arguments);
     if (!dom.modeSingleBtn || !dom.modeCompareBtn) return;
+
+    var workspaces = [dom.singleWorkspace, dom.compareWorkspace, dom.batchWorkspace].filter(Boolean);
+    var activeWorkspace = workspaces.filter(function (workspace) { return !workspace.hidden; })[0] || dom.singleWorkspace;
+    var switchToken = 0;
+    var pillFrame = 0;
+
+    // TRACE: Schedule Pill — reposition the pill once per resize frame.
+    function schedulePill() {
+      if (pillFrame) return;
+      pillFrame = window.requestAnimationFrame(function () {
+        pillFrame = 0;
+        positionModePill();
+      });
+    }
+
     // TRACE: Set Mode — ENTER event logged to the browser console.
     function setMode(mode) {
       trace("setMode", arguments);
+      var isSingle = mode === "single";
       var isCompare = mode === "compare";
-      dom.modeSingleBtn.setAttribute("aria-selected", isCompare ? "false" : "true");
+      var isBatch = mode === "batch";
+      var target = isSingle ? dom.singleWorkspace : (isCompare ? dom.compareWorkspace : dom.batchWorkspace);
+      dom.modeSingleBtn.setAttribute("aria-selected", isSingle ? "true" : "false");
       dom.modeCompareBtn.setAttribute("aria-selected", isCompare ? "true" : "false");
-      dom.singleWorkspace.hidden = isCompare;
-      dom.compareWorkspace.hidden = !isCompare;
+      if (dom.modeBatchBtn) dom.modeBatchBtn.setAttribute("aria-selected", isBatch ? "true" : "false");
+      positionModePill(true);
+      if (!target || target === activeWorkspace) return;
+
+      var previous = workspaces.filter(function (workspace) {
+        return workspace !== target && !workspace.hidden;
+      })[0] || null;
+      activeWorkspace = target;
+      var token = ++switchToken;
+
+      // TRACE: Reveal Workspace — swap in the new workspace after the fade-out.
+      function reveal() {
+        if (token !== switchToken) return;
+        workspaces.forEach(function (workspace) {
+          if (workspace !== target) {
+            workspace.hidden = true;
+            workspace.classList.remove("is-leaving");
+          }
+        });
+        target.hidden = false;
+        target.classList.remove("is-leaving");
+        if (!prefersReducedMotion()) {
+          target.classList.remove("is-workspace-entering");
+          // Force a reflow so the container fade restarts on every switch.
+          void target.offsetWidth;
+          target.classList.add("is-workspace-entering");
+          popWorkspaceContents(target);
+        }
+      }
+
+      if (previous && !prefersReducedMotion()) {
+        previous.classList.add("is-leaving");
+        window.setTimeout(reveal, 140);
+      } else {
+        reveal();
+      }
     }
+
     dom.modeSingleBtn.onclick = function () { setMode("single"); };
     dom.modeCompareBtn.onclick = function () { setMode("compare"); };
+    if (dom.modeBatchBtn) dom.modeBatchBtn.onclick = function () { setMode("batch"); };
+
+    // Place the pill under the initially selected tab, then enable its motion.
+    positionModePill();
+    window.requestAnimationFrame(function () {
+      window.requestAnimationFrame(function () {
+        if (dom.modeBar) dom.modeBar.classList.add("is-pill-ready");
+      });
+    });
+    window.addEventListener("resize", schedulePill);
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(schedulePill);
+    }
+  }
+
+  function initBatchUploader() {
+    if (!dom.batchInput || !dom.batchStartBtn) return;
+    var batchFiles = [];
+    var batchBusy = false;
+
+    function syncBatch() {
+      dom.batchStartBtn.disabled = batchBusy || batchFiles.length === 0;
+      dom.batchMeta.textContent = batchFiles.length
+        ? (batchFiles.length + " file" + (batchFiles.length === 1 ? "" : "s") + " selected.")
+        : "No files selected.";
+    }
+
+    dom.batchInput.onchange = function () {
+      batchFiles = dom.batchInput.files ? Array.prototype.slice.call(dom.batchInput.files) : [];
+      syncBatch();
+    };
+
+    dom.batchClearBtn.onclick = function () {
+      if (batchBusy) return;
+      batchFiles = [];
+      dom.batchInput.value = "";
+      if (dom.batchProgress) dom.batchProgress.hidden = true;
+      if (dom.batchResults) {
+        clearNode(dom.batchResults);
+        dom.batchResults.hidden = true;
+      }
+      if (dom.batchEmpty) dom.batchEmpty.hidden = false;
+      dom.batchHint.textContent = "Select multiple files to examine sequentially via /analyze.";
+      syncBatch();
+    };
+
+    dom.batchStartBtn.onclick = function () {
+      if (batchBusy || !batchFiles.length) return;
+      batchBusy = true;
+      syncBatch();
+      if (dom.batchEmpty) dom.batchEmpty.hidden = true;
+      if (dom.batchResults) {
+        clearNode(dom.batchResults);
+        dom.batchResults.hidden = false;
+      }
+      if (dom.batchProgress) {
+        dom.batchProgress.hidden = false;
+        var bar = dom.batchProgress.querySelector("span");
+        if (bar) bar.style.width = "0%";
+      }
+
+      var wrap = el("div", "batch-table-wrap");
+      var table = el("table", "batch-table");
+      var thead = el("thead");
+      var headRow = el("tr");
+      ["File", "Format", "Size", "SHA-256", "Assessment", "Status", "Action"].forEach(function (h) {
+        headRow.appendChild(el("th", "", h));
+      });
+      thead.appendChild(headRow);
+      var tbody = el("tbody");
+      table.appendChild(thead);
+      table.appendChild(tbody);
+      wrap.appendChild(table);
+      dom.batchResults.appendChild(wrap);
+
+      var quality = dom.elaQuality ? (parseInt(dom.elaQuality.value, 10) || 90) : 90;
+      var index = 0;
+
+      function nextFile() {
+        if (index >= batchFiles.length) {
+          batchBusy = false;
+          syncBatch();
+          dom.batchHint.textContent = "Batch complete: " + batchFiles.length + " file" + (batchFiles.length === 1 ? "" : "s") + " examined.";
+          loadSavedExaminations();
+          return;
+        }
+        var file = batchFiles[index];
+        dom.batchHint.textContent = "Examining " + (index + 1) + " of " + batchFiles.length + ": " + file.name + "…";
+        var formData = new FormData();
+        formData.append("file", file, file.name);
+        formData.append("ela_quality", String(quality));
+
+        fetch(API_BASE + "/analyze", { method: "POST", body: formData })
+          .then(function (resp) {
+            if (!resp.ok) throw new Error("HTTP " + resp.status);
+            return resp.json();
+          })
+          .then(function (payload) {
+            var tr = el("tr");
+            tr.appendChild(el("td", "", payload.filename || file.name));
+            tr.appendChild(el("td", "", payload.format || "—"));
+            tr.appendChild(el("td", "", sizeText(payload.file_size_bytes || file.size) || "—"));
+            var shaCell = el("td", "", payload.sha256 ? payload.sha256.slice(0, 12) + "…" : "—");
+            if (payload.sha256) shaCell.title = payload.sha256;
+            tr.appendChild(shaCell);
+            tr.appendChild(el("td", "", friendlyAssessment(payload.assessment)));
+            tr.appendChild(el("td", "batch-status--ok", "Done"));
+            var actionTd = el("td");
+            var viewBtn = el("button", "text-button", "View");
+            viewBtn.type = "button";
+            viewBtn.onclick = function () {
+              var previewUrl = file.type && file.type.indexOf("image/") === 0 ? URL.createObjectURL(file) : null;
+              displayPayload(payload, previewUrl, null, "");
+              dom.modeSingleBtn.click();
+            };
+            actionTd.appendChild(viewBtn);
+            tr.appendChild(actionTd);
+            tbody.appendChild(tr);
+          })
+          .catch(function (err) {
+            var tr = el("tr");
+            tr.appendChild(el("td", "", file.name));
+            tr.appendChild(el("td", "", "—"));
+            tr.appendChild(el("td", "", sizeText(file.size) || "—"));
+            tr.appendChild(el("td", "", "—"));
+            tr.appendChild(el("td", "", "No verdict"));
+            tr.appendChild(el("td", "batch-status--err", err.message || "Error"));
+            tr.appendChild(el("td", "", "—"));
+            tbody.appendChild(tr);
+          })
+          .finally(function () {
+            index += 1;
+            if (dom.batchProgress) {
+              var bar = dom.batchProgress.querySelector("span");
+              if (bar) bar.style.width = Math.round((index / batchFiles.length) * 100) + "%";
+            }
+            nextFile();
+          });
+      }
+
+      nextFile();
+    };
   }
 
   // TRACE: Init Comparator — ENTER event logged to the browser console.
@@ -2670,6 +3361,7 @@
         b.onclick = function () {
           btns.forEach(function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
           pair[1]();
+          replayEnter(stage);
         };
         btns.push(b);
         seg.appendChild(b);

@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="L-FDIE â€” Lightweight Forensic Document & Image Examination Engine. Measurements are indicators, never proof of authenticity or forgery.">
-  <title>L-FDIE â€” Lightweight Forensic Document &amp; Image Examination Engine</title>
+  <meta name="description" content="L-FDIE — Lightweight Forensic Document & Image Examination Engine. Measurements are indicators, never proof of authenticity or forgery.">
+  <title>L-FDIE — Lightweight Forensic Document &amp; Image Examination Engine</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,700&family=DM+Sans:wght@400;500;700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -14,45 +14,65 @@
 <body>
   <a class="skip-link" href="#main">Skip to main content</a>
 
-  <header class="topbar">
-    <div class="brand">
-      <span class="brand__mark" aria-hidden="true">â—§</span>
-      <div class="brand__text">
-        <span class="brand__name">L-FDIE</span>
-        <span class="brand__sub">Lightweight Forensic Document &amp; Image Examination Engine</span>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Primary navigation">
+      <div class="sidebar__brand brand">
+        <span class="brand__mark" aria-hidden="true">◧</span>
+        <div class="brand__text">
+          <span class="brand__name">L-FDIE</span>
+          <span class="brand__sub">Forensic Workstation</span>
+        </div>
       </div>
-    </div>
-    <div class="topbar__meta">
-      <span id="softwareVersion" class="version" hidden></span>
-      <div class="service" aria-live="polite">
-        <span id="serviceDot" class="service__dot service__dot--checking"></span>
-        <span id="serviceText">Checking workstationâ€¦</span>
+
+      <div class="mode-bar tabs" role="tablist" aria-label="Workstation mode">
+        <span class="mode-bar__pill" aria-hidden="true"></span>
+        <button id="modeSingleBtn" class="mode-tab" type="button" role="tab" aria-selected="true" aria-controls="singleWorkspace">Single File Examination</button>
+        <button id="modeCompareBtn" class="mode-tab" type="button" role="tab" aria-selected="false" aria-controls="compareWorkspace">Compare Two Images</button>
+        <button id="modeBatchBtn" class="mode-tab" type="button" role="tab" aria-selected="false" aria-controls="batchWorkspace">Batch Upload</button>
       </div>
-    </div>
-  </header>
 
-  <main id="main">
-    <section class="intro" aria-labelledby="heroTitle">
-      <p class="eyebrow">Forensic examination workstation</p>
-      <h1 id="heroTitle">Examine a file. <em>Clues, not proof.</em></h1>
-      <p class="intro__lead">
-        Drop in an image (JPG, PNG, BMP, TIFF, WebP) or a PDF. L-FDIE computes a
-        reproducible identity, extracts embedded metadata, and reports
-        deterministic measurements plus experimental indicators. Every result
-        is scope <strong>NOT_DETERMINED</strong> â€” measurements are indicators,
-        never proof of authenticity or forgery. A human examiner makes the call.
-      </p>
-      <ul class="intro__points">
-        <li>Local-first processing</li>
-        <li>Original file never modified</li>
-        <li>SHA-256 + reproducible examination record</li>
-      </ul>
-    </section>
+      <div class="sidebar__history-bar">
+        <button id="toggleSidebarHistoryBtn" class="sidebar__toggle-btn" type="button" aria-expanded="true" aria-controls="sidebarHistoryWrap">Hide history</button>
+      </div>
 
-    <div class="mode-bar" role="tablist" aria-label="Workstation mode">
-      <button id="modeSingleBtn" class="mode-tab" type="button" role="tab" aria-selected="true" aria-controls="singleWorkspace">Single File Examination</button>
-      <button id="modeCompareBtn" class="mode-tab" type="button" role="tab" aria-selected="false" aria-controls="compareWorkspace">Compare Two Images</button>
-    </div>
+      <div id="sidebarHistoryWrap" class="sidebar__history-wrap">
+        <div class="history" aria-labelledby="historyTitle">
+          <div class="history__head">
+            <h3 id="historyTitle">Session history</h3>
+            <button id="clearHistoryBtn" class="text-button" type="button" disabled>Clear history</button>
+          </div>
+          <p class="history__empty" id="historyEmpty">No examinations yet this session. History is kept in memory only and is cleared on reload.</p>
+          <ul id="historyList" class="history__list"></ul>
+        </div>
+
+        <div class="history" aria-labelledby="savedTitle">
+          <div class="history__head">
+            <h3 id="savedTitle">Saved database records</h3>
+            <button id="refreshSavedBtn" class="text-button" type="button">Refresh</button>
+          </div>
+          <p class="history__empty" id="savedEmpty">No saved records in local SQLite storage yet.</p>
+          <ul id="savedList" class="history__list"></ul>
+        </div>
+      </div>
+    </aside>
+
+    <div class="app-content">
+      <main id="main">
+        <section class="intro" aria-labelledby="heroTitle">
+          <p class="eyebrow">Forensic examination workstation</p>
+          <h1 id="heroTitle">Examine a file</h1>
+          <p class="intro__lead">
+            Drop in an image (JPG, PNG, BMP, TIFF, WebP) or a PDF. L-FDIE records a
+            clear file identity, reads embedded file details, and shows useful
+            measurements plus early signals. Every result is a clue, not a verdict -
+            never proof of authenticity or forgery. A human examiner makes the call.
+          </p>
+          <ul class="intro__points">
+            <li>Runs on this machine</li>
+            <li>Original file never modified</li>
+            <li>File fingerprint + repeatable record of what was checked</li>
+          </ul>
+        </section>
 
     <div id="singleWorkspace" class="panels">
       <section class="panel intake" aria-labelledby="pickTitle">
@@ -66,7 +86,7 @@
           <span class="dropzone__icon" aria-hidden="true">+</span>
           <span class="dropzone__title">Drag a file here</span>
           <span class="dropzone__hint">or click to choose one from your computer</span>
-          <span class="dropzone__formats">JPG Â· PNG Â· BMP Â· TIFF Â· WebP Â· PDF</span>
+          <span class="dropzone__formats">JPG · PNG · BMP · TIFF · WebP · PDF</span>
         </div>
 
         <input id="fileInput" class="visually-hidden" type="file"
@@ -87,7 +107,7 @@
           <input id="elaQuality" type="number" min="1" max="100" value="90"
                  inputmode="numeric" step="1" aria-describedby="elaQualityHint">
           <p id="elaQualityHint" class="hint">
-            1â€“100. Sets the recompression level used only for the derived Error
+            1–100. Sets the recompression level used only for the derived Error
             Level Analysis visualization. The original file is never modified.
           </p>
         </div>
@@ -95,7 +115,7 @@
         <div class="intake-actions">
           <button id="analyzeBtn" class="primary-button" type="button" disabled>
             <span>Run examination</span>
-            <b aria-hidden="true">â†’</b>
+            <b aria-hidden="true">→</b>
           </button>
 
           <button id="clearBtn" class="ghost-button" type="button">Clear examination</button>
@@ -104,24 +124,6 @@
         <div id="progress" class="progress" hidden><span></span></div>
         <p id="controlHint" class="control-hint">Choose a file to begin.</p>
         <p class="privacy-note">Files are processed locally on this machine and temporary uploads are removed after analysis.</p>
-
-        <div class="history" aria-labelledby="historyTitle">
-          <div class="history__head">
-            <h3 id="historyTitle">Session history</h3>
-            <button id="clearHistoryBtn" class="text-button" type="button" disabled>Clear history</button>
-          </div>
-          <p class="history__empty" id="historyEmpty">No examinations yet this session. History is kept in memory only and is cleared on reload.</p>
-          <ul id="historyList" class="history__list"></ul>
-        </div>
-
-        <div class="history" aria-labelledby="savedTitle">
-          <div class="history__head">
-            <h3 id="savedTitle">Saved database records</h3>
-            <button id="refreshSavedBtn" class="text-button" type="button">Refresh</button>
-          </div>
-          <p class="history__empty" id="savedEmpty">No saved records in local SQLite storage yet.</p>
-          <ul id="savedList" class="history__list"></ul>
-        </div>
       </section>
 
       <section id="resultsPanel" class="panel panel--results results" aria-labelledby="foundTitle" aria-live="polite">
@@ -131,9 +133,9 @@
         </div>
 
         <div id="emptyState" class="state state--empty">
-          <p class="state__big" aria-hidden="true">â€“</p>
+          <p class="state__big" aria-hidden="true">–</p>
           <h3>Nothing to show yet</h3>
-          <p>Once you examine a file, reproducible measurements and a full examination record appear here.</p>
+          <p>Once you examine a file, clear measurements and a full record of what was checked appear here.</p>
         </div>
 
         <div id="errorState" class="state state--error" hidden>
@@ -169,7 +171,7 @@
         <div class="intake-actions">
           <button id="compareBtn" class="primary-button" type="button" disabled>
             <span>Compare images</span>
-            <b aria-hidden="true">â†’</b>
+            <b aria-hidden="true">→</b>
           </button>
           <button id="compareClearBtn" class="ghost-button" type="button">Clear comparison</button>
         </div>
@@ -182,11 +184,51 @@
           <h2 id="compareResultsTitle">Comparison results</h2>
         </div>
         <div id="compareEmpty" class="state state--empty">
-          <p class="state__big" aria-hidden="true">â‡„</p>
+          <p class="state__big" aria-hidden="true">⇄</p>
           <h3>No comparison yet</h3>
           <p>Select Image A and Image B to view synchronized side-by-side comparison, overlay blending, and pixel-difference heatmaps.</p>
         </div>
         <div id="compareResults" class="result-stack" hidden></div>
+      </section>
+    </div>
+
+    <div id="batchWorkspace" class="panels" hidden>
+      <section class="panel intake" aria-labelledby="batchTitle">
+        <div class="panel__head">
+          <span class="step">Batch</span>
+          <h2 id="batchTitle">Multi-file intake</h2>
+        </div>
+
+        <div class="field">
+          <label for="batchInput">Select multiple files</label>
+          <input id="batchInput" class="compare-file-input" type="file" multiple accept="image/*,.pdf,application/pdf">
+          <p id="batchMeta" class="hint">No files selected.</p>
+        </div>
+
+        <div class="intake-actions">
+          <button id="batchStartBtn" class="primary-button" type="button" disabled>
+            <span>Run batch examination</span>
+            <b aria-hidden="true">&#8594;</b>
+          </button>
+          <button id="batchClearBtn" class="ghost-button" type="button">Clear batch</button>
+        </div>
+
+        <div id="batchProgress" class="progress" hidden><span></span></div>
+        <p id="batchHint" class="control-hint">Select multiple files to examine one at a time.</p>
+        <p class="privacy-note">Files are processed one at a time on this machine. Every result is a clue, not a verdict.</p>
+      </section>
+
+      <section class="panel panel--results" aria-labelledby="batchResultsTitle" aria-live="polite">
+        <div class="panel__head">
+          <span class="step">Summary</span>
+          <h2 id="batchResultsTitle">Batch results</h2>
+        </div>
+        <div id="batchEmpty" class="state state--empty">
+          <p class="state__big" aria-hidden="true">&#8801;</p>
+          <h3>No batch run yet</h3>
+          <p>Select multiple images or PDFs and run batch examination to see a sequential summary table.</p>
+        </div>
+        <div id="batchResults" class="result-stack" hidden></div>
       </section>
     </div>
 
@@ -195,18 +237,20 @@
       <p>
         L-FDIE measures patterns in a file and shows them to you. It does
         <strong>not</strong> decide whether a file is real or fake. A high or low
-        number on its own is not proof â€” it is a hint that a person should look
-        more closely. Scope is always <strong>NOT_DETERMINED</strong>; missing
-        metadata does not prove manipulation. Examiner notes are human-authored
+        number on its own is not proof — it is a hint that a person should look
+        more closely. There is <strong>no final verdict</strong>; missing
+        file details do not prove manipulation. Examiner notes are human-authored
         and separate from machine outputs.
       </p>
     </section>
   </main>
 
   <footer>
-    <span class="footer__brand">L-FDIE Â· Lightweight Forensic Document &amp; Image Examination Engine</span>
-    <span id="footerVersion" class="footer__version">Measurements, not verdicts.</span>
+    <span class="footer__brand">L-FDIE · Lightweight Forensic Document &amp; Image Examination Engine</span>
+    <span class="footer__note">Measurements, not verdicts.</span>
   </footer>
+    </div>
+  </div>
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   <noscript><div class="noscript">This page needs JavaScript turned on to examine a file.</div></noscript>

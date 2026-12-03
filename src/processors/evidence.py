@@ -11,6 +11,96 @@ logger = logging.getLogger(__name__)
 from typing import Any
 
 
+_EDITING_SOFTWARE_MARKERS = (
+    "adobe",
+    "photoshop",
+    "lightroom",
+    "illustrator",
+    "gimp",
+    "canva",
+    "snapseed",
+    "affinity",
+    "pixlr",
+    "paint.net",
+    "corel",
+)
+
+
+# TRACE: Internal helper: find editing software — entry, exit, duration, and errors are logged.
+@log_call(LOG)
+def _find_editing_software(metadata: dict | None) -> list[str]:
+    """Scan metadata strings for known post-processing/editing software names."""
+    if not isinstance(metadata, dict):
+        return []
+    found: list[str] = []
+    text = str(metadata).lower()
+    for marker in _EDITING_SOFTWARE_MARKERS:
+        if marker in text:
+            found.append(marker.title())
+    return found
+
+
+# TRACE: Build triage summary — entry, exit, duration, and errors are logged.
+@log_call(LOG)
+def build_triage_summary(
+    metadata: dict | None,
+    evidence: dict,
+    *,
+    ela: dict | None = None,
+    noise_residual: dict | None = None,
+    copy_move: dict | None = None,
+    dct: dict | None = None,
+) -> dict[str, Any]:
+    """Build a concise, non-verdict triage summary from all available signals."""
+    reasons: list[str] = []
+    software = _find_editing_software(metadata)
+    if software:
+        reasons.append(f"Editing software metadata detected: {', '.join(software)}.")
+
+    fusion = (evidence.get("experimental_indicators") or {}).get("calibrated_fusion")
+    fusion_hit = bool(isinstance(fusion, dict) and fusion.get("above_threshold"))
+    if fusion_hit:
+        reasons.append(
+            f"Calibrated fusion score ({fusion.get('score')}) exceeds threshold ({fusion.get('threshold')})."
+        )
+
+    ela_z = float((ela or {}).get("max_tile_z") or 0.0)
+    if ela_z >= 3.5:
+        reasons.append(f"High local ELA residual outlier (max_tile_z={ela_z:.2f}).")
+
+    noise_outliers = int((noise_residual or {}).get("outlier_tile_count") or 0)
+    if noise_outliers > 0:
+        reasons.append(f"Noise residual detected {noise_outliers} outlier tile(s).")
+
+    cm_clusters = int((copy_move or {}).get("cluster_count") or 0)
+    if cm_clusters > 0:
+        reasons.append(f"Copy-move analysis found {cm_clusters} geometrically consistent cluster(s).")
+
+    dct_regions = len((dct or {}).get("candidate_regions") or [])
+    if dct_regions > 0:
+        reasons.append(f"JPEG 8x8 DCT alignment flagged {dct_regions} candidate region(s).")
+
+    if fusion_hit or (cm_clusters > 0 and (ela_z >= 3.5 or noise_outliers > 0)):
+        status = "anomalies_detected"
+        headline = "Multiple forensic anomalies detected — manual review recommended."
+    elif software:
+        status = "software_detected"
+        headline = "Post-processing/editing software detected in metadata (not proof of forgery)."
+    elif reasons:
+        status = "minor_indicators"
+        headline = "Minor experimental signal(s) noted; no strong manipulation consensus."
+    else:
+        status = "no_strong_indicators"
+        headline = "No strong manipulation indicators detected by automated checks."
+
+    return {
+        "status": status,
+        "headline": headline,
+        "editing_software_detected": software,
+        "reasons": reasons,
+    }
+
+
 # TRACE: Build evidence summary — entry, exit, duration, and errors are logged.
 @log_call(LOG)
 def build_evidence_summary(

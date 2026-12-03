@@ -231,8 +231,37 @@ def _patch_ncc(gray: np.ndarray, pt1: tuple[float, float], pt2: tuple[float, flo
     return ncc
 
 
-# TRACE: Analyze copy move — entry, exit, duration, and errors are logged.
+# TRACE: Analyze pca — entry, exit, duration, and errors are logged.
 @log_call(LOG)
+def analyze_pca(image: np.ndarray) -> dict:
+    """Compute RGB Principal Component Analysis (PCA) projection on CPU."""
+    bgr = cv2.cvtColor(image, cv2.COLOR_GRAY2BGR) if len(image.shape) == 2 else image
+    h, w = bgr.shape[:2]
+    max_dim = 1024
+    if max(h, w) > max_dim:
+        scale = max_dim / float(max(h, w))
+        bgr = cv2.resize(bgr, (max(1, int(w * scale)), max(1, int(h * scale))), interpolation=cv2.INTER_AREA)
+    flat = bgr.reshape(-1, 3).astype(np.float32)
+    centered = flat - flat.mean(axis=0, keepdims=True)
+    cov = np.cov(centered, rowvar=False)
+    eigvals, eigvecs = np.linalg.eigh(cov)
+    order = np.argsort(eigvals)[::-1]
+    proj = centered @ eigvecs[:, order]
+    for c in range(3):
+        col = proj[:, c]
+        lo, hi = float(col.min()), float(col.max())
+        proj[:, c] = ((col - lo) / (hi - lo) * 255.0) if hi > lo else 0.0
+    pca_img = np.clip(proj.reshape(bgr.shape), 0, 255).astype(np.uint8)
+    viz_uri, viz_w, viz_h = _encode_bgr_png_data_uri(pca_img)
+    return {
+        "method": "rgb_pca_projection",
+        "explained_variance": [round(float(v), 2) for v in eigvals[order]],
+        "pca_image_base64": viz_uri,
+        "visualization_width": viz_w,
+        "visualization_height": viz_h,
+    }
+
+
 def analyze_copy_move(
     image: np.ndarray,
     max_features: int = 2500,

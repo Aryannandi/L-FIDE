@@ -26,6 +26,7 @@ from src.processors.image_forensics import (
     analyze_copy_move,
     analyze_frequency_and_channels,
     analyze_noise_residual,
+    analyze_pca,
 )
 from src.processors.jpeg_forensics import analyze_jpeg_compression
 from src.processors.localization import analyze_jpeg_compression as analyze_dct_localization
@@ -59,6 +60,7 @@ PROCESSOR_NAMES = (
     "noise_residual",
     "copy_move",
     "frequency_analysis",
+    "pca_analysis",
     "pdf",
     "pdf_forensics",
 )
@@ -120,45 +122,56 @@ def _attach_calibrated_indicator(
     noise_result: dict | None,
     copymove_result: dict | None,
     dct_result: dict | None,
+    metadata_result: dict | None = None,
 ) -> None:
-    """Attach optional calibrated fusion indicator without altering assessment."""
-    cfg_path = Path(__file__).resolve().parent.parent / "eval" / "calibrated_config.json"
-    if not cfg_path.exists():
-        return
-    try:
-        import json
-        import math
+    """Attach optional calibrated fusion indicator and triage summary."""
+    from src.processors.evidence import build_triage_summary
 
-        cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
-        feats = {
-            "ela_max_tile_z": float((ela_result or {}).get("max_tile_z") or 0.0),
-            "noise_outlier_count": float((noise_result or {}).get("outlier_tile_count") or 0.0),
-            "copymove_clusters": float((copymove_result or {}).get("cluster_count") or 0.0),
-            "dct_candidate_count": float(len((dct_result or {}).get("candidate_regions") or [])),
-        }
-        norm = cfg["normalization"]
-        weights = cfg["weights"]
-        z = float(cfg["bias"])
-        for idx, name in enumerate(cfg["features"]):
-            mean = float(norm["mean"][idx])
-            scale = float(norm["scale"][idx]) or 1.0
-            z += float(weights[idx]) * ((feats.get(name, 0.0) - mean) / scale)
-        if cfg.get("method") == "logistic":
-            z = max(-30.0, min(30.0, z))
-            score = 1.0 / (1.0 + math.exp(-z))
-        else:
-            score = z
-        thr = float(cfg.get("decision_threshold", 0.5))
-        indicators = evidence_result.setdefault("experimental_indicators", {})
-        indicators["calibrated_fusion"] = {
-            "score": round(score, 4),
-            "threshold": round(thr, 4),
-            "above_threshold": bool(score >= thr),
-            "method": cfg.get("fusion", cfg.get("method", "unknown")),
-            "note": "Experimental calibrated fusion score; does not prove forgery or authenticity.",
-        }
-    except Exception as exc:  # noqa: BLE001
-        logger.debug("Skipping calibrated_fusion indicator: %s", exc)
+    cfg_path = Path(__file__).resolve().parent.parent / "eval" / "calibrated_config.json"
+    if cfg_path.exists():
+        try:
+            import json
+            import math
+
+            cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+            feats = {
+                "ela_max_tile_z": float((ela_result or {}).get("max_tile_z") or 0.0),
+                "noise_outlier_count": float((noise_result or {}).get("outlier_tile_count") or 0.0),
+                "copymove_clusters": float((copymove_result or {}).get("cluster_count") or 0.0),
+                "dct_candidate_count": float(len((dct_result or {}).get("candidate_regions") or [])),
+            }
+            norm = cfg["normalization"]
+            weights = cfg["weights"]
+            z = float(cfg["bias"])
+            for idx, name in enumerate(cfg["features"]):
+                mean = float(norm["mean"][idx])
+                scale = float(norm["scale"][idx]) or 1.0
+                z += float(weights[idx]) * ((feats.get(name, 0.0) - mean) / scale)
+            if cfg.get("method") == "logistic":
+                z = max(-30.0, min(30.0, z))
+                score = 1.0 / (1.0 + math.exp(-z))
+            else:
+                score = z
+            thr = float(cfg.get("decision_threshold", 0.5))
+            indicators = evidence_result.setdefault("experimental_indicators", {})
+            indicators["calibrated_fusion"] = {
+                "score": round(score, 4),
+                "threshold": round(thr, 4),
+                "above_threshold": bool(score >= thr),
+                "method": cfg.get("fusion", cfg.get("method", "unknown")),
+                "note": "Experimental calibrated fusion score; does not prove forgery or authenticity.",
+            }
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Skipping calibrated_fusion indicator: %s", exc)
+
+    evidence_result["triage_summary"] = build_triage_summary(
+        metadata_result,
+        evidence_result,
+        ela=ela_result,
+        noise_residual=noise_result,
+        copy_move=copymove_result,
+        dct=dct_result,
+    )
 
 
 # TRACE: Internal helper: mark skipped — entry, exit, duration, and errors are logged.
@@ -298,6 +311,9 @@ def analyze_file(file_path, *, ela_quality=None, original_filename=None):
         freq_result = _run_processor(
             processor_status, "frequency_analysis", analyze_frequency_and_channels, image
         )
+        pca_result = _run_processor(
+            processor_status, "pca_analysis", analyze_pca, image
+        )
         _mark_skipped(processor_status, "pdf")
         _mark_skipped(processor_status, "pdf_forensics")
 
@@ -320,7 +336,7 @@ def analyze_file(file_path, *, ela_quality=None, original_filename=None):
                 "limitations": [],
             }
         _attach_calibrated_indicator(
-            evidence_result, ela_result, noise_result, copymove_result, dct_result
+            evidence_result, ela_result, noise_result, copymove_result, dct_result, metadata_result
         )
 
         result = {
@@ -368,6 +384,11 @@ def analyze_file(file_path, *, ela_quality=None, original_filename=None):
                     if freq_result is not None
                     else {"error": _processor_error(processor_status, "frequency_analysis")}
                 ),
+                "pca_analysis": (
+                    pca_result
+                    if pca_result is not None
+                    else {"error": _processor_error(processor_status, "pca_analysis")}
+                ),
                 "evidence": evidence_result,
             },
             "status": "analysis_complete",
@@ -406,6 +427,9 @@ def analyze_file(file_path, *, ela_quality=None, original_filename=None):
         freq_result = _run_processor(
             processor_status, "frequency_analysis", analyze_frequency_and_channels, image
         )
+        pca_result = _run_processor(
+            processor_status, "pca_analysis", analyze_pca, image
+        )
         _mark_skipped(processor_status, "ela")
         _mark_skipped(processor_status, "jpeg_compression")
         _mark_skipped(processor_status, "dct_localization")
@@ -431,7 +455,7 @@ def analyze_file(file_path, *, ela_quality=None, original_filename=None):
                 "limitations": [],
             }
         _attach_calibrated_indicator(
-            evidence_result, None, noise_result, copymove_result, None
+            evidence_result, None, noise_result, copymove_result, None, metadata_result
         )
 
         format_string = extension.upper()
@@ -469,6 +493,11 @@ def analyze_file(file_path, *, ela_quality=None, original_filename=None):
                     if freq_result is not None
                     else {"error": _processor_error(processor_status, "frequency_analysis")}
                 ),
+                "pca_analysis": (
+                    pca_result
+                    if pca_result is not None
+                    else {"error": _processor_error(processor_status, "pca_analysis")}
+                ),
                 "evidence": evidence_result,
             },
             "status": "analysis_complete",
@@ -499,6 +528,7 @@ def analyze_file(file_path, *, ela_quality=None, original_filename=None):
             "noise_residual",
             "copy_move",
             "frequency_analysis",
+            "pca_analysis",
         ):
             _mark_skipped(processor_status, skipped_name)
 

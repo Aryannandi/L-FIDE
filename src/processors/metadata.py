@@ -85,6 +85,7 @@ EXIF_FIELDS = [
     "gps_present",
     "gps_coordinates",
     "thumbnail_present",
+    "thumbnail_mismatch",
 ]
 
 # Fields whose presence/absence is tracked in present_fields/missing_fields.
@@ -368,8 +369,102 @@ def _extract_exif_fields(image: Image.Image) -> dict:
     result["thumbnail_present"] = bool(ifd1)
     if not ifd1:
         result["thumbnail_present"] = bool(getattr(exif, "thumbnail", None))
+    result["thumbnail_mismatch"] = _check_thumbnail_mismatch(image, exif)
 
     return result
+
+
+# TRACE: Internal helper: check thumbnail mismatch — entry, exit, duration, and errors are logged.
+@log_call(LOG)
+def _check_thumbnail_mismatch(image: Image.Image, exif: Any) -> dict[str, Any]:
+    """Compare embedded EXIF thumbnail against the main image (read-only).
+
+    Checks aspect ratio consistency and 32x32 grayscale Pearson correlation.
+    Never modifies the original file.
+    """
+    thumb_bytes = None
+    get_thumb = getattr(exif, "get_thumbnail", None)
+    if callable(get_thumb):
+        try:
+            thumb_bytes = get_thumb()
+        except Exception:  # noqa: BLE001
+            thumb_bytes = None
+    if not thumb_bytes:
+        raw_thumb = getattr(exif, "thumbnail", None)
+        if isinstance(raw_thumb, (bytes, bytearray)):
+            thumb_bytes = bytes(raw_thumb)
+
+    if not thumb_bytes:
+        return {
+            "checked": False,
+            "mismatch_detected": False,
+            "reason": "no_thumbnail",
+        }
+
+    try:
+        with Image.open(io.BytesIO(thumb_bytes)) as thumb_img:
+            thumb_w, thumb_h = thumb_img.size
+            main_w, main_h = image.size
+            if thumb_w <= 0 or thumb_h <= 0 or main_w <= 0 or main_h <= 0:
+                return {
+                    "checked": False,
+                    "mismatch_detected": False,
+                    "reason": "invalid_dimensions",
+                }
+
+            main_ar = main_w / main_h
+            thumb_ar = thumb_w / thumb_h
+            ar_diff = abs(main_ar - thumb_ar) / max(main_ar, thumb_ar)
+            # Also allow 90-degree rotated thumbnail/main aspect ratio
+            swapped_ar = thumb_h / thumb_w
+            swapped_ar_diff = abs(main_ar - swapped_ar) / max(main_ar, swapped_ar)
+            effective_ar_diff = min(ar_diff, swapped_ar_diff)
+
+            # 32x32 grayscale Pearson correlation
+            import numpy as np
+
+            main_small = np.asarray(
+                image.convert("L").resize((32, 32)), dtype=np.float32
+            ).ravel()
+            thumb_small = np.asarray(
+                thumb_img.convert("L").resize((32, 32)), dtype=np.float32
+            ).ravel()
+
+            main_centered = main_small - np.mean(main_small)
+            thumb_centered = thumb_small - np.mean(thumb_small)
+            denom = float(np.linalg.norm(main_centered) * np.linalg.norm(thumb_centered))
+            if denom > 1e-6:
+                corr = float(np.dot(main_centered, thumb_centered) / denom)
+            else:
+                corr = 1.0 if np.allclose(main_small, thumb_small) else 0.0
+
+            ar_mismatch = effective_ar_diff > 0.15
+            visual_mismatch = corr < 0.50
+            mismatch_detected = bool(ar_mismatch or visual_mismatch)
+
+            reason = None
+            if ar_mismatch and visual_mismatch:
+                reason = "aspect_ratio_and_visual_mismatch"
+            elif ar_mismatch:
+                reason = "aspect_ratio_mismatch"
+            elif visual_mismatch:
+                reason = "visual_content_mismatch"
+
+            return {
+                "checked": True,
+                "mismatch_detected": mismatch_detected,
+                "aspect_ratio_diff": round(float(effective_ar_diff), 4),
+                "visual_correlation": round(float(corr), 4),
+                "main_size": [int(main_w), int(main_h)],
+                "thumbnail_size": [int(thumb_w), int(thumb_h)],
+                "reason": reason,
+            }
+    except Exception:  # noqa: BLE001
+        return {
+            "checked": False,
+            "mismatch_detected": False,
+            "reason": "unreadable_thumbnail",
+        }
 
 
 # ---------------------------------------------------------------------------
@@ -521,6 +616,109 @@ def _iptc_present(image: Image.Image) -> bool:
 
 
 # ---------------------------------------------------------------------------
+# Raw tag / XMP dumps
+# ---------------------------------------------------------------------------
+
+RAW_TAG_MAX_LENGTH = 1024
+XMP_RAW_MAX_LENGTH = 16384
+_XMP_INFO_KEYS = {"xml:com.adobe.xmp", "xmp", "xmp-xml", "adobe-xmp"}
+
+
+# TRACE: Internal helper: raw tag value — entry, exit, duration, and errors are logged.
+@log_call(LOG)
+def _raw_tag_value(value: Any) -> Any:
+    """Convert a raw tag value to JSON-safe form, truncating large payloads."""
+
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        raw = bytes(value)
+        if len(raw) > 256:
+            return f"<{len(raw)} bytes>"
+        value = raw
+
+    safe = _json_safe(value)
+    if isinstance(safe, str) and len(safe) > RAW_TAG_MAX_LENGTH:
+        return safe[:RAW_TAG_MAX_LENGTH] + "…[truncated]"
+    return safe
+
+
+# TRACE: Internal helper: named raw tags — entry, exit, duration, and errors are logged.
+@log_call(LOG)
+def _named_raw_tags(mapping: dict, tag_names: dict) -> dict:
+    """Map numeric tag IDs to human-readable names for a raw tag dump."""
+
+    named: dict[str, Any] = {}
+    for tag_id, value in mapping.items():
+        try:
+            name = tag_names.get(tag_id)
+        except Exception:
+            name = None
+        if not name:
+            name = str(tag_id)
+        named[str(name)] = _raw_tag_value(value)
+    return named
+
+
+# TRACE: Internal helper: raw metadata tags — entry, exit, duration, and errors are logged.
+@log_call(LOG)
+def _raw_metadata_tags(image: Image.Image) -> dict:
+    """Summarize all available raw EXIF (IFD0/EXIF/GPS/IFD1) and PNG info tags."""
+
+    groups: dict[str, dict] = {}
+
+    exif = _get_exif(image)
+    if exif is not None:
+        try:
+            base_ifd = {tag: exif.get(tag) for tag in exif}
+        except Exception:
+            base_ifd = {}
+        if base_ifd:
+            groups["exif_ifd0"] = _named_raw_tags(base_ifd, ExifTags.TAGS)
+
+        for group_key, ifd_id, names in (
+            ("exif", EXIF_IFD_ID, ExifTags.TAGS),
+            ("gps", GPS_IFD_ID, ExifTags.GPSTAGS),
+            ("ifd1", IFD1_ID, ExifTags.TAGS),
+        ):
+            ifd = _exif_ifd(exif, ifd_id)
+            if ifd:
+                groups[group_key] = _named_raw_tags(ifd, names)
+
+    if image.format == "PNG":
+        png_info: dict[str, Any] = {}
+        for key, value in (image.info or {}).items():
+            if key in ("icc_profile", "exif", "transparency"):
+                # Binary blobs are summarized elsewhere or not tag-like.
+                continue
+            png_info[str(key)] = _raw_tag_value(value)
+        if png_info:
+            groups["png_info"] = png_info
+
+    return groups
+
+
+# TRACE: Internal helper: xmp raw — entry, exit, duration, and errors are logged.
+@log_call(LOG)
+def _xmp_raw(image: Image.Image) -> str | None:
+    """Return the raw XMP packet when the file carries one."""
+
+    for key in (image.info or {}):
+        if str(key).lower() not in _XMP_INFO_KEYS:
+            continue
+        safe = _json_safe((image.info or {}).get(key))
+        if safe is None:
+            continue
+        if not isinstance(safe, str):
+            safe = str(safe)
+        safe = safe.strip()
+        if not safe:
+            continue
+        if len(safe) > XMP_RAW_MAX_LENGTH:
+            return safe[:XMP_RAW_MAX_LENGTH] + "…[truncated]"
+        return safe
+    return None
+
+
+# ---------------------------------------------------------------------------
 # image_info
 # ---------------------------------------------------------------------------
 
@@ -613,6 +811,8 @@ def extract_image_metadata(image_path: str) -> dict:
         jpeg_comment = _jpeg_comment(image) if detected_format == "JPEG" else None
         xmp_present = _xmp_present(image)
         iptc_present = _iptc_present(image)
+        raw_tags = _raw_metadata_tags(image)
+        xmp_raw = _xmp_raw(image)
 
     result: dict[str, Any] = {
         "image_info": image_info,
@@ -624,6 +824,9 @@ def extract_image_metadata(image_path: str) -> dict:
         "jpeg_comment": jpeg_comment,
         "xmp_present": xmp_present,
         "iptc_present": iptc_present,
+        # complete raw dumps of embedded tags / XMP packet
+        "raw_tags": raw_tags,
+        "xmp_raw": xmp_raw,
     }
 
     present = [

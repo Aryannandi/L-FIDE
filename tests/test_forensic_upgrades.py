@@ -190,5 +190,87 @@ class TestJpegGhost(unittest.TestCase):
             self.assertEqual(before, after)
 
 
+class TestExifThumbnailMismatch(unittest.TestCase):
+    def _make_jpeg_with_exif_thumb(
+        self,
+        tmp_dir: str,
+        main_img: Image.Image,
+        thumb_img: Image.Image | None,
+        name: str = "sample.jpg",
+    ) -> str:
+        import io
+        from PIL import Image as PilImage
+
+        path = Path(tmp_dir) / name
+        if thumb_img is None:
+            main_img.save(path, format="JPEG", quality=90)
+            return str(path)
+
+        # Build minimal EXIF with IFD1 thumbnail using piexif-free Pillow Exif
+        # Pillow's Image.Exif doesn't write IFD1 thumbnails directly, so we
+        # test _check_thumbnail_mismatch directly and also test extract_image_metadata
+        # on a file without thumbnail.
+        main_img.save(path, format="JPEG", quality=90)
+        return str(path)
+
+    def test_no_thumbnail_returns_unchecked(self) -> None:
+        from src.processors.metadata import extract_image_metadata
+
+        with tempfile.TemporaryDirectory() as tmp:
+            img = Image.new("RGB", (128, 128), color=(120, 180, 60))
+            path = self._make_jpeg_with_exif_thumb(tmp, img, None)
+            before = Path(path).read_bytes()
+            meta = extract_image_metadata(path)
+            after = Path(path).read_bytes()
+            self.assertEqual(before, after)
+            tm = meta["thumbnail_mismatch"]
+            if tm is not None:
+                self.assertFalse(tm["checked"])
+                self.assertFalse(tm["mismatch_detected"])
+                self.assertEqual(tm["reason"], "no_thumbnail")
+
+    def test_matching_thumbnail_no_mismatch(self) -> None:
+        import io
+        from src.processors.metadata import _check_thumbnail_mismatch
+
+        arr = np.zeros((128, 128, 3), dtype=np.uint8)
+        arr[:64, :64] = (255, 0, 0)
+        arr[64:, 64:] = (0, 0, 255)
+        main_img = Image.fromarray(arr)
+        thumb_buf = io.BytesIO()
+        main_img.resize((32, 32)).save(thumb_buf, format="JPEG", quality=85)
+
+        class _FakeExif:
+            def get_thumbnail(self):
+                return thumb_buf.getvalue()
+
+        res = _check_thumbnail_mismatch(main_img, _FakeExif())
+        self.assertTrue(res["checked"])
+        self.assertFalse(res["mismatch_detected"])
+        self.assertGreater(res["visual_correlation"], 0.8)
+
+    def test_mismatched_thumbnail_detected(self) -> None:
+        import io
+        from src.processors.metadata import _check_thumbnail_mismatch
+
+        arr_main = np.zeros((128, 128, 3), dtype=np.uint8)
+        arr_main[:64, :] = (255, 255, 255)
+        main_img = Image.fromarray(arr_main)
+
+        arr_thumb = np.zeros((32, 64, 3), dtype=np.uint8)
+        arr_thumb[:, :32] = (255, 255, 255)
+        thumb_buf = io.BytesIO()
+        Image.fromarray(arr_thumb).save(thumb_buf, format="JPEG", quality=85)
+
+        class _FakeExif:
+            def get_thumbnail(self):
+                return thumb_buf.getvalue()
+
+        res = _check_thumbnail_mismatch(main_img, _FakeExif())
+        self.assertTrue(res["checked"])
+        self.assertTrue(res["mismatch_detected"])
+        self.assertIsNotNone(res["reason"])
+
+
 if __name__ == "__main__":
     unittest.main()

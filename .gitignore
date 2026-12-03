@@ -11,6 +11,10 @@ __pycache__/
 # Local OpenCode worker configuration; do not commit to git
 opencode.jsonc
 
+# Non-L-FDIE local skills/tools; keep out of the L-FDIE repo
+.github/skills/
+davinci-resolve-mcp/
+
 # Temporary processing files
 temp/
 tests/temp/

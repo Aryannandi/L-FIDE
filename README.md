@@ -47,6 +47,8 @@ lfide/
 │   ├── config.py                  # Centralized .env configuration & safety limits
 │   ├── engine.py                  # Format-aware analysis orchestrator
 │   ├── launcher.py                # Cross-platform local workstation launcher
+│   ├── logging_config.py          # Root/file logging setup
+│   ├── observability.py           # Function tracing, redaction, safe summaries
 │   ├── report.py                  # PyMuPDF PDF examination report builder
 │   ├── storage.py                 # Local SQLite persistence (examinations/lfdie.db)
 │   └── processors/
@@ -64,7 +66,7 @@ lfide/
 │       ├── pdf_forensics.py       # PDF revision, font & embedded-image forensics
 │       └── spatial.py             # Laplacian spatial variance
 ├── static/
-│   ├── index.html                 # Workstation UI (Single File + Compare Two Images modes)
+│   ├── index.html                 # Workstation UI (Single File + Compare Two Images + Batch Upload modes)
 │   ├── app.js                     # Client-side examination, history & export workflow
 │   └── styles.css                 # Workstation styling
 ├── eval/
@@ -230,6 +232,25 @@ Run the automated test suite:
 
 Deterministic fixtures live in `tests/inputs/` and are version-controlled. If a clone is missing them, `tests/fixtures.py` regenerates them automatically on first import, so a fresh clone needs no external dataset to run the tests.
 
+---
+
+## Repository Hygiene / Local-Only Files
+
+Only L-FDIE code, docs, tests, and benchmark metadata should be committed. The following are local-only and intentionally not tracked by git:
+
+- `.gitignore` (keep your own ignore rules locally; do not upload it)
+- `template.py`
+- `opencode.jsonc`
+- `.agents/`
+- `.github/skills/`
+- `davinci-resolve-mcp/`
+- `.env`
+- `logs/`
+- `examinations/`
+- `temp/` and `tests/temp/`
+- `data/*` except `data/README.md` and `data/NOTICE.md`
+
+Non-L-FDIE skills, agent rules, and local tooling should not be added to this repository.
 
 ---
 

@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "davinci-resolve-mcp"
+version = "0.1.0"
+description = "Production-ready MCP server for DaVinci Resolve scripting"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "LFDIE / OpenCode" }]
+dependencies = [
+  "mcp>=1.0,<3",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0",
+  "pytest-asyncio>=0.23",
+]
+whisper = [
+  "faster-whisper>=1.0.0",
+]
+
+[project.scripts]
+davinci-resolve-mcp = "davinci_resolve_mcp.server:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+pythonpath = ["src"]
